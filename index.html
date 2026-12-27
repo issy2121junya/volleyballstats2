@@ -1010,6 +1010,656 @@
         );
       }
 
+      // --- Shared Stats Aggregation (Single Source of Truth) ---
+      const isNonScoringLog = (log) => {
+        if (!log) return true;
+        return Boolean(
+          log.isNonScoringEvent ||
+          log.spikeResult === '継続' ||
+          log.reason === 'スパイク打数加算(ラリー継続)' ||
+          log.reason === 'ブロックタッチ' ||
+          log.reason === 'ディグ成功'
+        );
+      };
+
+      const isScoringRally = (log) => Boolean(log) && !isNonScoringLog(log);
+
+      const normalizeRotation = (rot) => {
+        const n = typeof rot === 'number' ? rot : parseInt(rot, 10);
+        if (Number.isInteger(n) && n >= 1 && n <= 6) return n;
+        return null;
+      };
+
+      const formatRate = (rate, num, den, unit = '本', decimals = 0) => {
+        const pct = den > 0 ? rate.toFixed(decimals) : '0';
+        return `${pct}%（${num}/${den}${unit}）`;
+      };
+
+      const normalizePlayerKey = (num) => {
+        if (num === null || num === undefined) return '';
+        return String(num).trim();
+      };
+
+      const calculateRecordedStats = (logs = [], squadRoster = []) => {
+        const statsMap = {};
+
+        const createEmptyEntry = (number, name, position) => ({
+          number: normalizePlayerKey(number),
+          name: name || `選手 #${number}`,
+          position: position || '交代/臨時',
+          totalServes: 0,
+          serveAce: 0,
+          serveEff: 0,
+          serveCut: 0,
+          serveErr: 0,
+          serveRallies: 0,
+          serveBreaks: 0,
+          maxServeStreak: 0,
+          serveDisruptCount: 0,
+          serveDisruptPoints: 0,
+          totalSpikes: 0,
+          spikePoints: 0,
+          spikeErrors: 0,
+          spikeBlocked: 0,
+          spikeInPlay: 0,
+          totalReceptions: 0,
+          receptionA: 0,
+          receptionB: 0,
+          receptionC: 0,
+          receptionErr: 0,
+          blockPoints: 0,
+          blockTouches: 0,
+          digs: 0,
+        });
+
+        squadRoster.forEach((p) => {
+          const key = normalizePlayerKey(p.number);
+          if (!key) return;
+          statsMap[key] = createEmptyEntry(key, p.name, p.position);
+        });
+
+        const getEntry = (num, name, fallbackPos = '交代/臨時') => {
+          const key = normalizePlayerKey(num);
+          if (!key) return null;
+          if (!statsMap[key]) {
+            statsMap[key] = createEmptyEntry(key, name, fallbackPos);
+          } else if (name && (!statsMap[key].name || statsMap[key].name === `選手 #${key}`)) {
+            statsMap[key].name = name;
+          }
+          return statsMap[key];
+        };
+
+        const teamTotals = {
+          totalServes: 0,
+          serveAce: 0,
+          serveEff: 0,
+          serveCut: 0,
+          serveErr: 0,
+          totalSpikes: 0,
+          spikePoints: 0,
+          spikeErrors: 0,
+          spikeBlocked: 0,
+          spikeInPlay: 0,
+          totalReceptions: 0,
+          receptionA: 0,
+          receptionB: 0,
+          receptionC: 0,
+          receptionErr: 0,
+          blockPoints: 0,
+          blockTouches: 0,
+          digs: 0,
+        };
+
+        // Track consecutive own-serve breaks per player per set (scoring rallies only)
+        const activeServeStreak = {};
+        let prevSetIndex = null;
+
+        logs.forEach((log) => {
+          if (!log) return;
+
+          // Serve evaluation (use explicit servePlayerNumber first for 2-step flow accuracy)
+          const serverNum = normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation ? log.playerNumber : ''));
+          const serverName = log.servePlayerName || log.playerName;
+          const scoring = isScoringRally(log);
+
+          if (scoring && log.serverBefore === 'own' && serverNum && log.serveEvaluation) {
+            const p = getEntry(serverNum, serverName, '交代/臨時');
+            if (p) {
+              p.totalServes += 1;
+              teamTotals.totalServes += 1;
+              if (log.serveEvaluation === 'S') {
+                p.serveAce += 1;
+                teamTotals.serveAce += 1;
+              } else if (log.serveEvaluation === 'A') {
+                p.serveEff += 1;
+                teamTotals.serveEff += 1;
+                p.serveDisruptCount += 1;
+                if (log.action === 'point') {
+                  p.serveDisruptPoints += 1;
+                }
+              } else if (log.serveEvaluation === 'C') {
+                p.serveCut += 1;
+                teamTotals.serveCut += 1;
+              } else if (log.serveEvaluation === 'D') {
+                p.serveErr += 1;
+                teamTotals.serveErr += 1;
+              }
+            }
+          }
+
+          // Serve flow tracking (all scoring own-serve rallies with server attributed)
+          if (scoring) {
+            const setIdx = typeof log.setIndex === 'number' ? log.setIndex : 0;
+            if (prevSetIndex !== null && prevSetIndex !== setIdx) {
+              Object.keys(activeServeStreak).forEach((k) => { delete activeServeStreak[k]; });
+            }
+            prevSetIndex = setIdx;
+
+            const flowServerNum = normalizePlayerKey(
+              log.servePlayerNumber || (log.serveEvaluation || log.reason === 'サーブエース' || log.reason === 'サーブミス' ? log.playerNumber : '')
+            );
+            const flowServerName = log.servePlayerName || log.playerName;
+
+            if (log.serverBefore === 'own' && flowServerNum) {
+              const p = getEntry(flowServerNum, flowServerName, '交代/臨時');
+              if (p) {
+                p.serveRallies += 1;
+                if (log.action === 'point') {
+                  p.serveBreaks += 1;
+                  // Reset other players' active streak, extend this player's
+                  Object.keys(activeServeStreak).forEach((k) => {
+                    if (k !== flowServerNum) activeServeStreak[k] = 0;
+                  });
+                  activeServeStreak[flowServerNum] = (activeServeStreak[flowServerNum] || 0) + 1;
+                  if (activeServeStreak[flowServerNum] > p.maxServeStreak) {
+                    p.maxServeStreak = activeServeStreak[flowServerNum];
+                  }
+                } else {
+                  Object.keys(activeServeStreak).forEach((k) => { activeServeStreak[k] = 0; });
+                }
+              }
+            } else {
+              Object.keys(activeServeStreak).forEach((k) => { activeServeStreak[k] = 0; });
+            }
+          }
+
+          // Reception evaluation (scoring rallies only to avoid double-counting)
+          if (scoring && log.serverBefore === 'opp' && log.receptionPlayerNumber && log.receptionEvaluation) {
+            const p = getEntry(log.receptionPlayerNumber, log.receptionPlayerName, '交代/臨時');
+            if (p) {
+              p.totalReceptions += 1;
+              teamTotals.totalReceptions += 1;
+              if (log.receptionEvaluation === 'A') {
+                p.receptionA += 1;
+                teamTotals.receptionA += 1;
+              } else if (log.receptionEvaluation === 'B') {
+                p.receptionB += 1;
+                teamTotals.receptionB += 1;
+              } else if (log.receptionEvaluation === 'C') {
+                p.receptionC += 1;
+                teamTotals.receptionC += 1;
+              } else if (log.receptionEvaluation === 'ミス') {
+                p.receptionErr += 1;
+                teamTotals.receptionErr += 1;
+              }
+            }
+          }
+
+          // Spike recording (includes continuation spikes)
+          if (log.spikePlayerNumber) {
+            const p = getEntry(log.spikePlayerNumber, log.spikePlayerName, 'アタッカー');
+            if (p) {
+              p.totalSpikes += 1;
+              teamTotals.totalSpikes += 1;
+              if (log.spikeResult === '得点') {
+                p.spikePoints += 1;
+                teamTotals.spikePoints += 1;
+              } else if (log.spikeResult === 'ミス') {
+                p.spikeErrors += 1;
+                teamTotals.spikeErrors += 1;
+              } else if (log.spikeResult === '被ブロック') {
+                p.spikeBlocked += 1;
+                teamTotals.spikeBlocked += 1;
+              } else if (log.spikeResult === '継続') {
+                p.spikeInPlay += 1;
+                teamTotals.spikeInPlay += 1;
+              }
+            }
+          } else if (log.playerNumber && (log.reason === 'スパイク得点' || log.reason === 'スパイクミス' || log.reason === '被ブロック')) {
+            const p = getEntry(log.playerNumber, log.playerName, 'アタッカー');
+            if (p) {
+              p.totalSpikes += 1;
+              teamTotals.totalSpikes += 1;
+              if (log.reason === 'スパイク得点' || log.action === 'point') {
+                p.spikePoints += 1;
+                teamTotals.spikePoints += 1;
+              } else if (log.reason === 'スパイクミス') {
+                p.spikeErrors += 1;
+                teamTotals.spikeErrors += 1;
+              } else if (log.reason === '被ブロック') {
+                p.spikeBlocked += 1;
+                teamTotals.spikeBlocked += 1;
+              }
+            }
+          }
+
+          // Block points / Block touches / Digs
+          if (log.reason === 'ブロック得点' && scoring) {
+            teamTotals.blockPoints += 1;
+            if (log.playerNumber) {
+              const p = getEntry(log.playerNumber, log.playerName, '交代/臨時');
+              if (p) p.blockPoints += 1;
+            }
+          } else if (log.reason === 'ブロックタッチ') {
+            teamTotals.blockTouches += 1;
+            if (log.playerNumber) {
+              const p = getEntry(log.playerNumber, log.playerName, '交代/臨時');
+              if (p) p.blockTouches += 1;
+            }
+          } else if (log.reason === 'ディグ成功') {
+            teamTotals.digs += 1;
+            if (log.playerNumber) {
+              const p = getEntry(log.playerNumber, log.playerName, '交代/臨時');
+              if (p) p.digs += 1;
+            }
+          }
+        });
+
+        const players = Object.values(statsMap).map((p) => {
+          const serveEfficacy = p.totalServes > 0 ? ((p.serveAce + p.serveEff) / p.totalServes) * 100 : 0;
+          const serveErrorRate = p.totalServes > 0 ? (p.serveErr / p.totalServes) * 100 : 0;
+          const serveBreakRate = p.serveRallies > 0 ? (p.serveBreaks / p.serveRallies) * 100 : 0;
+          const serveDisruptPointRate = p.serveDisruptCount > 0 ? (p.serveDisruptPoints / p.serveDisruptCount) * 100 : 0;
+          const receptionRate = p.totalReceptions > 0 ? ((p.receptionA * 100 + p.receptionB * 50) / (p.totalReceptions * 100)) * 100 : 0;
+          const receptionErrorRate = p.totalReceptions > 0 ? (p.receptionErr / p.totalReceptions) * 100 : 0;
+          const spikeKillRate = p.totalSpikes > 0 ? (p.spikePoints / p.totalSpikes) * 100 : 0;
+          const spikeErrorRate = p.totalSpikes > 0 ? ((p.spikeErrors + p.spikeBlocked) / p.totalSpikes) * 100 : 0;
+          const spikeEffRate = p.totalSpikes > 0 ? ((p.spikePoints - p.spikeErrors) / p.totalSpikes) * 100 : 0;
+
+          const scoreContribution = p.spikePoints + p.serveAce + p.blockPoints;
+          const lossInvolvement = p.spikeErrors + p.spikeBlocked + p.serveErr + p.receptionErr;
+          const netContribution = scoreContribution - lossInvolvement;
+          const totalActions = p.totalServes + p.totalSpikes + p.totalReceptions;
+
+          return {
+            ...p,
+            serveEfficacy,
+            serveErrorRate,
+            serveBreakRate,
+            serveDisruptPointRate,
+            receptionRate,
+            receptionErrorRate,
+            spikeKillRate,
+            spikeErrorRate,
+            spikeEffRate,
+            scoreContribution,
+            lossInvolvement,
+            netContribution,
+            totalActions,
+            isLowSampleServe: p.totalServes < 10,
+            isLowSampleSpike: p.totalSpikes < 10,
+            isLowSampleReception: p.totalReceptions < 10,
+            isLowSampleOverall: totalActions < 10,
+          };
+        });
+
+        const team = {
+          ...teamTotals,
+          serveEfficacyRate: teamTotals.totalServes > 0 ? ((teamTotals.serveAce + teamTotals.serveEff) / teamTotals.totalServes) * 100 : 0,
+          serveErrorRate: teamTotals.totalServes > 0 ? (teamTotals.serveErr / teamTotals.totalServes) * 100 : 0,
+          receptionSuccessRate: teamTotals.totalReceptions > 0 ? ((teamTotals.receptionA * 100 + teamTotals.receptionB * 50) / (teamTotals.totalReceptions * 100)) * 100 : 0,
+          receptionErrorRate: teamTotals.totalReceptions > 0 ? (teamTotals.receptionErr / teamTotals.totalReceptions) * 100 : 0,
+          spikeKillRate: teamTotals.totalSpikes > 0 ? (teamTotals.spikePoints / teamTotals.totalSpikes) * 100 : 0,
+          spikeErrorRate: teamTotals.totalSpikes > 0 ? ((teamTotals.spikeErrors + teamTotals.spikeBlocked) / teamTotals.totalSpikes) * 100 : 0,
+          spikeEffRate: teamTotals.totalSpikes > 0 ? ((teamTotals.spikePoints - teamTotals.spikeErrors) / teamTotals.totalSpikes) * 100 : 0,
+        };
+
+        return { players, team };
+      };
+
+      const calculateAdvancedAnalysis = (logs = [], squadRoster = [], options = {}) => {
+        const {
+          sets = [],
+          currentSetIndex = 0,
+          ownScore = 0,
+          oppScore = 0,
+          matchStatus = 'live',
+          selectedSetFilter = 'all',
+        } = options;
+
+        const scoringLogs = logs.filter(isScoringRally);
+
+        // 1. Rotation-by-rotation analysis (R1..R6)
+        const rotationBuckets = {};
+        for (let r = 1; r <= 6; r++) {
+          rotationBuckets[r] = {
+            rotation: r,
+            points: 0,
+            losses: 0,
+            oppServeTotal: 0,
+            sideoutsWon: 0,
+            oppServeLosses: 0,
+            ownServeTotal: 0,
+            breaksWon: 0,
+            ownServeLosses: 0,
+          };
+        }
+        let excludedNoRotationCount = 0;
+
+        scoringLogs.forEach((log) => {
+          const rot = normalizeRotation(log.rotationBefore);
+          if (!rot) {
+            excludedNoRotationCount += 1;
+            return;
+          }
+          const b = rotationBuckets[rot];
+          if (log.action === 'point') {
+            b.points += 1;
+          } else {
+            b.losses += 1;
+          }
+          if (log.serverBefore === 'opp') {
+            b.oppServeTotal += 1;
+            if (log.action === 'point') b.sideoutsWon += 1;
+            else b.oppServeLosses += 1;
+          } else if (log.serverBefore === 'own') {
+            b.ownServeTotal += 1;
+            if (log.action === 'point') b.breaksWon += 1;
+            else b.ownServeLosses += 1;
+          }
+        });
+
+        let maxOppServeLosses = 0;
+        for (let r = 1; r <= 6; r++) {
+          if (rotationBuckets[r].oppServeLosses > maxOppServeLosses) {
+            maxOppServeLosses = rotationBuckets[r].oppServeLosses;
+          }
+        }
+
+        const rotationStats = [1, 2, 3, 4, 5, 6].map((r) => {
+          const b = rotationBuckets[r];
+          const total = b.points + b.losses;
+          const sideoutRate = b.oppServeTotal > 0 ? (b.sideoutsWon / b.oppServeTotal) * 100 : 0;
+          const breakRate = b.ownServeTotal > 0 ? (b.breaksWon / b.ownServeTotal) * 100 : 0;
+          const isWeak = maxOppServeLosses > 0 && b.oppServeLosses === maxOppServeLosses;
+          return {
+            ...b,
+            total,
+            sideoutRate,
+            breakRate,
+            isWeak,
+          };
+        });
+
+        const weakRotations = rotationStats.filter((r) => r.isWeak).map((r) => r.rotation);
+
+        // 2. Reception quality vs attack link (A / B / C / ミス)
+        const recGrades = ['A', 'B', 'C', 'ミス'];
+        const recBuckets = {};
+        recGrades.forEach((g) => {
+          recBuckets[g] = {
+            grade: g,
+            count: 0,
+            points: 0,
+            directLosses: 0,
+            spikeAttempts: 0,
+            spikeKills: 0,
+            spikeErrors: 0,
+          };
+        });
+
+        logs.forEach((log) => {
+          if (!log || log.serverBefore !== 'opp' || !log.receptionEvaluation) return;
+          const g = recBuckets[log.receptionEvaluation];
+          if (!g) return;
+          const scoring = isScoringRally(log);
+          const hasSpike = Boolean(log.spikePlayerNumber) || ['スパイク得点', 'スパイクミス', '被ブロック'].includes(log.reason);
+
+          if (scoring) {
+            g.count += 1;
+            if (log.action === 'point') {
+              g.points += 1;
+            }
+            if (log.receptionEvaluation === 'ミス') {
+              g.directLosses += 1;
+            }
+          }
+
+          if (hasSpike) {
+            g.spikeAttempts += 1;
+            if (log.spikeResult === '得点' || (!log.spikeResult && log.reason === 'スパイク得点')) {
+              g.spikeKills += 1;
+            } else if (
+              log.spikeResult === 'ミス' ||
+              log.spikeResult === '被ブロック' ||
+              (!log.spikeResult && (log.reason === 'スパイクミス' || log.reason === '被ブロック'))
+            ) {
+              g.spikeErrors += 1;
+            }
+          }
+        });
+
+        const receptionQualityStats = recGrades.map((grade) => {
+          const b = recBuckets[grade];
+          const spikeKillRate = b.spikeAttempts > 0 ? (b.spikeKills / b.spikeAttempts) * 100 : 0;
+          const spikeErrorRate = b.spikeAttempts > 0 ? (b.spikeErrors / b.spikeAttempts) * 100 : 0;
+          const pointRate = b.count > 0 ? (b.points / b.count) * 100 : 0;
+          return {
+            ...b,
+            spikeKillRate,
+            spikeErrorRate,
+            pointRate,
+          };
+        });
+
+        const recA = receptionQualityStats.find((x) => x.grade === 'A');
+        const recB = receptionQualityStats.find((x) => x.grade === 'B');
+        const recC = receptionQualityStats.find((x) => x.grade === 'C');
+        const recMiss = receptionQualityStats.find((x) => x.grade === 'ミス');
+        const summaryParts = [];
+        if (recA && recA.spikeAttempts > 0) summaryParts.push(`Aカットでは決定率${recA.spikeKillRate.toFixed(0)}%（${recA.spikeKills}/${recA.spikeAttempts}本）`);
+        if (recB && recB.spikeAttempts > 0) summaryParts.push(`Bカットでは決定率${recB.spikeKillRate.toFixed(0)}%（${recB.spikeKills}/${recB.spikeAttempts}本）`);
+        if (recC && recC.spikeAttempts > 0) summaryParts.push(`Cカットでは決定率${recC.spikeKillRate.toFixed(0)}%（${recC.spikeKills}/${recC.spikeAttempts}本）`);
+        let receptionSummaryText = summaryParts.length > 0
+          ? `${summaryParts.join('、')}です。`
+          : 'レセプション評価と連動したスパイク記録が増えると、カット精度と決定率の差を比較できます。';
+        if (recA && recC && recA.spikeAttempts > 0 && recC.spikeAttempts > 0) {
+          const diff = recA.spikeKillRate - recC.spikeKillRate;
+          receptionSummaryText += `（A/C差 ${diff >= 0 ? '+' : ''}${diff.toFixed(0)}pt）`;
+        }
+        if (recMiss && recMiss.directLosses > 0) {
+          receptionSummaryText += ` レセプションミスによる直接失点は${recMiss.directLosses}本です。`;
+        }
+
+        // 3. Streaks: 3+ loss streaks, 2+ point streaks, and own-serve break streaks
+        const logsBySet = {};
+        scoringLogs.forEach((log) => {
+          const sIdx = typeof log.setIndex === 'number' ? log.setIndex : 0;
+          if (!logsBySet[sIdx]) logsBySet[sIdx] = [];
+          logsBySet[sIdx].push(log);
+        });
+
+        const lossStreaks = [];
+        const pointStreaks = [];
+        const serveBreakStreaks = [];
+
+        Object.keys(logsBySet).sort((a, b) => Number(a) - Number(b)).forEach((sKey) => {
+          const sIdx = Number(sKey);
+          const sLogs = logsBySet[sKey];
+
+          let curLossRun = [];
+          let curPointRun = [];
+          let curServeRun = [];
+
+          const flushLoss = () => {
+            if (curLossRun.length >= 3) {
+              const first = curLossRun[0];
+              const last = curLossRun[curLossRun.length - 1];
+              const rots = [...new Set(curLossRun.map((l) => normalizeRotation(l.rotationBefore)).filter(Boolean))];
+              lossStreaks.push({
+                setIndex: sIdx,
+                length: curLossRun.length,
+                rotationStart: normalizeRotation(first.rotationBefore),
+                rotations: rots,
+                triggerReason: first.reason || '不明な失点',
+                reasons: curLossRun.map((l) => l.reason || '不明な失点'),
+                scoreRange: `${first.ownScoreBefore ?? 0}-${first.oppScoreBefore ?? 0} → ${last.ownScoreAfter ?? 0}-${last.oppScoreAfter ?? 0}`,
+              });
+            }
+            curLossRun = [];
+          };
+
+          const flushPoint = () => {
+            if (curPointRun.length >= 2) {
+              const first = curPointRun[0];
+              const last = curPointRun[curPointRun.length - 1];
+              pointStreaks.push({
+                setIndex: sIdx,
+                length: curPointRun.length,
+                rotationStart: normalizeRotation(first.rotationBefore),
+                scoreRange: `${first.ownScoreBefore ?? 0}-${first.oppScoreBefore ?? 0} → ${last.ownScoreAfter ?? 0}-${last.oppScoreAfter ?? 0}`,
+              });
+            }
+            curPointRun = [];
+          };
+
+          const flushServe = () => {
+            if (curServeRun.length >= 2) {
+              const first = curServeRun[0];
+              const last = curServeRun[curServeRun.length - 1];
+              const sNum = normalizePlayerKey(first.servePlayerNumber || (first.serveEvaluation || first.reason === 'サーブエース' ? first.playerNumber : ''));
+              const sName = first.servePlayerName || (first.serveEvaluation || first.reason === 'サーブエース' ? first.playerName : '');
+              serveBreakStreaks.push({
+                setIndex: sIdx,
+                count: curServeRun.length,
+                serverNumber: sNum || '',
+                serverName: sName || (sNum ? `選手 #${sNum}` : 'サーバー未記録'),
+                rotationStart: normalizeRotation(first.rotationBefore),
+                scoreRange: `${first.ownScoreBefore ?? 0}-${first.oppScoreBefore ?? 0} → ${last.ownScoreAfter ?? 0}-${last.oppScoreAfter ?? 0}`,
+              });
+            }
+            curServeRun = [];
+          };
+
+          sLogs.forEach((log) => {
+            if (log.action === 'loss') {
+              flushPoint();
+              flushServe();
+              curLossRun.push(log);
+            } else {
+              flushLoss();
+              curPointRun.push(log);
+              if (log.serverBefore === 'own') {
+                const sNum = normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation || log.reason === 'サーブエース' ? log.playerNumber : ''));
+                const prevFirst = curServeRun[0];
+                const prevNum = prevFirst ? normalizePlayerKey(prevFirst.servePlayerNumber || (prevFirst.serveEvaluation || prevFirst.reason === 'サーブエース' ? prevFirst.playerNumber : '')) : '';
+                if (curServeRun.length > 0 && sNum !== prevNum) {
+                  flushServe();
+                }
+                curServeRun.push(log);
+              } else {
+                flushServe();
+              }
+            }
+          });
+
+          flushLoss();
+          flushPoint();
+          flushServe();
+        });
+
+        serveBreakStreaks.sort((a, b) => b.count - a.count || a.setIndex - b.setIndex);
+
+        // 4. Loss reason ranking (scoring losses only)
+        const lossReasonMap = {};
+        let totalLosses = 0;
+        scoringLogs.forEach((log) => {
+          if (log.action !== 'loss') return;
+          totalLosses += 1;
+          const reason = log.reason || '不明な失点';
+          lossReasonMap[reason] = (lossReasonMap[reason] || 0) + 1;
+        });
+
+        const lossReasonRanking = Object.entries(lossReasonMap)
+          .map(([reason, count]) => ({
+            reason,
+            count,
+            totalLosses,
+            rate: totalLosses > 0 ? (count / totalLosses) * 100 : 0,
+          }))
+          .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'ja'));
+
+        // 5. Data completeness & score consistency warnings
+        let expectedScoreTotal = 0;
+        if (selectedSetFilter === 'all') {
+          const setsSum = sets.reduce((acc, s) => acc + (s?.ownScore || 0) + (s?.oppScore || 0), 0);
+          expectedScoreTotal = matchStatus === 'finished' ? setsSum : setsSum + (ownScore || 0) + (oppScore || 0);
+        } else {
+          const targetSet = sets[selectedSetFilter];
+          if (targetSet) {
+            expectedScoreTotal = (targetSet.ownScore || 0) + (targetSet.oppScore || 0);
+          } else if (selectedSetFilter === currentSetIndex && matchStatus === 'live') {
+            expectedScoreTotal = (ownScore || 0) + (oppScore || 0);
+          }
+        }
+
+        const rallyCount = scoringLogs.length;
+        const scoreDiff = rallyCount - expectedScoreTotal;
+        const hasScoreMismatch = expectedScoreTotal !== rallyCount;
+
+        let missingServePlayerCount = 0;
+        let missingServeEvalCount = 0;
+        let missingServeTotalCount = 0;
+        let missingReceptionPlayerCount = 0;
+        let missingReceptionEvalCount = 0;
+        let missingReceptionTotalCount = 0;
+
+        scoringLogs.forEach((log) => {
+          if (log.serverBefore === 'own') {
+            const hasServer = Boolean(normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation || log.reason === 'サーブエース' || log.reason === 'サーブミス' ? log.playerNumber : '')));
+            const hasEval = Boolean(log.serveEvaluation);
+            if (!hasServer) missingServePlayerCount += 1;
+            if (!hasEval) missingServeEvalCount += 1;
+            if (!hasServer || !hasEval) missingServeTotalCount += 1;
+          } else if (log.serverBefore === 'opp') {
+            const hasRecPlayer = Boolean(normalizePlayerKey(log.receptionPlayerNumber));
+            const hasRecEval = Boolean(log.receptionEvaluation);
+            if (!hasRecPlayer) missingReceptionPlayerCount += 1;
+            if (!hasRecEval) missingReceptionEvalCount += 1;
+            if (!hasRecPlayer || !hasRecEval) missingReceptionTotalCount += 1;
+          }
+        });
+
+        const dataWarnings = {
+          scoreExpected: expectedScoreTotal,
+          rallyCount,
+          scoreDiff,
+          hasScoreMismatch,
+          missingServePlayerCount,
+          missingServeEvalCount,
+          missingServeTotalCount,
+          missingReceptionPlayerCount,
+          missingReceptionEvalCount,
+          missingReceptionTotalCount,
+          excludedNoRotationCount,
+        };
+
+        return {
+          scoringLogs,
+          rotationStats,
+          weakRotations,
+          excludedNoRotationCount,
+          receptionQualityStats,
+          receptionSummaryText,
+          lossStreaks,
+          pointStreaks,
+          serveBreakStreaks,
+          lossReasonRanking,
+          totalLosses,
+          dataWarnings,
+        };
+      };
+
       // --- PracticeSuggestions Component ---
       function PracticeSuggestions({
         rallyLogs,
@@ -1018,13 +1668,16 @@
         sets = [],
         currentSetIndex = 0,
         squadRoster = [],
+        ownScore = 0,
+        oppScore = 0,
+        matchStatus = 'live',
         onExportSpreadsheet,
         onDownloadPDF
       }) {
         const [copied, setCopied] = useState(false);
         const [selectedSetFilter, setSelectedSetFilter] = useState('all');
         const [playerStatsViewMode, setPlayerStatsViewMode] = useState('card');
-        const [sortBy, setSortBy] = useState('spikeKillRate');
+        const [sortBy, setSortBy] = useState('netContribution');
 
         const filteredRallyLogs = useMemo(() => {
           return selectedSetFilter === 'all'
@@ -1032,76 +1685,67 @@
             : rallyLogs.filter((log) => log.setIndex === selectedSetFilter);
         }, [rallyLogs, selectedSetFilter]);
 
-        const filteredSpikes = useMemo(() => {
-          return selectedSetFilter === 'all'
-            ? spikes
-            : spikes.filter((s) => {
-                return s.setIndex === undefined || s.setIndex === selectedSetFilter;
-              });
-        }, [spikes, selectedSetFilter]);
+        const recordedStats = useMemo(() => {
+          return calculateRecordedStats(filteredRallyLogs, squadRoster);
+        }, [filteredRallyLogs, squadRoster]);
+
+        const advanced = useMemo(() => {
+          return calculateAdvancedAnalysis(filteredRallyLogs, squadRoster, {
+            sets,
+            currentSetIndex,
+            ownScore,
+            oppScore,
+            matchStatus,
+            selectedSetFilter,
+          });
+        }, [filteredRallyLogs, squadRoster, sets, currentSetIndex, ownScore, oppScore, matchStatus, selectedSetFilter]);
 
         const calculateAnalysis = () => {
-          const oppServeRallies = filteredRallyLogs.filter((log) => log.serverBefore === 'opp');
+          const scoringLogs = advanced.scoringLogs;
+          const oppServeRallies = scoringLogs.filter((log) => log.serverBefore === 'opp');
           const sideoutCount = oppServeRallies.filter((log) => log.action === 'point').length;
           const sideoutRate = oppServeRallies.length > 0 ? (sideoutCount / oppServeRallies.length) * 100 : 0;
 
-          const ownServeRallies = filteredRallyLogs.filter((log) => log.serverBefore === 'own');
+          const ownServeRallies = scoringLogs.filter((log) => log.serverBefore === 'own');
           const breakCount = ownServeRallies.filter((log) => log.action === 'point').length;
           const breakRate = ownServeRallies.length > 0 ? (breakCount / ownServeRallies.length) * 100 : 0;
 
-          const serveErrors = filteredRallyLogs.filter((log) => log.serverBefore === 'own' && (log.reason === 'サーブミス' || log.serveEvaluation === 'D')).length;
-          const serveErrorRate = ownServeRallies.length > 0 ? (serveErrors / ownServeRallies.length) * 100 : 0;
+          const serveErrorRate = recordedStats.team.serveErrorRate;
+          const receptionErrorRate = recordedStats.team.receptionErrorRate;
+          const spikeSuccessRate = recordedStats.team.spikeKillRate;
 
-          const receptionErrors = filteredRallyLogs.filter((log) =>
-            log.reason === 'レシーブミス' || log.reason === 'サーブレシーブミス' || log.receptionEvaluation === 'ミス'
-          ).length;
-          const receptionErrorRate = oppServeRallies.length > 0 ? (receptionErrors / oppServeRallies.length) * 100 : 0;
+          let priorityChallenge = 'データ記録を継続して最優先課題を特定';
+          let priorityReason = '失点記録がまだないため、最優先課題は未確定です。ラリーごとの得点・失点理由を記録すると失点数と割合で自動的に最優先課題を判定します。';
+          let suggestedDrills = DRILLS_DATABASE.general;
 
-          const passErrors = filteredRallyLogs.filter((log) => log.reason === 'パスミス').length;
-
-          let spikeSuccessRate = 0;
-          const spikeAttemptsFromLogs = filteredRallyLogs.filter((log) => log.spikeResult || log.reason === 'スパイク得点' || log.reason === 'スパイクミス' || log.reason === '被ブロック');
-          if (filteredSpikes.length > 0 && selectedSetFilter === 'all') {
-            const spikePoints = filteredSpikes.filter((s) => s.result === '得点').length;
-            spikeSuccessRate = (spikePoints / filteredSpikes.length) * 100;
-          } else if (spikeAttemptsFromLogs.length > 0) {
-            const spikePointsCount = spikeAttemptsFromLogs.filter((log) => log.action === 'point' || log.spikeResult === '得点' || log.reason === 'スパイク得点').length;
-            spikeSuccessRate = (spikePointsCount / spikeAttemptsFromLogs.length) * 100;
-          } else {
-            const spikePointsCount = filteredRallyLogs.filter((log) => log.action === 'point' && log.reason === 'スパイク得点').length;
-            const spikeErrorsCount = filteredRallyLogs.filter((log) => log.action === 'loss' && log.reason === 'スパイクミス').length;
-            const totalSpikes = spikePointsCount + spikeErrorsCount;
-            spikeSuccessRate = totalSpikes > 0 ? (spikePointsCount / totalSpikes) * 100 : 0;
-          }
-
-          let priorityChallenge = 'サーブレシーブ（レセプション）の安定化';
-          let priorityReason = 'サイドアウト率（サーブレシーブからの得点率）が低迷しており、連続失点の主な原因となっています。レシーブの角度と守備位置の再確認が必要です。';
-          let suggestedDrills = DRILLS_DATABASE.reception;
-
-          if (passErrors >= 3) {
-            priorityChallenge = 'パス＆二段トス精度の向上（パスミスの撲滅）';
-            priorityReason = `試合中にパスミス・トスミスによる失点が ${passErrors} 本記録されています。ファーストタッチ後の二段トスや繋ぎの安定が失点を直接防ぎ、アタッカーの決定率を大幅に引き上げます。`;
-            suggestedDrills = DRILLS_DATABASE.pass;
-          } else if (sideoutRate < 45 || receptionErrorRate > 25) {
-            priorityChallenge = 'サーブレシーブ（レセプション）の安定とサイドアウト奪取';
-            priorityReason = `相手サーブ時の得点率（サイドアウト率）が ${sideoutRate.toFixed(1)}% と低く、相手に流れを渡しやすい状況です。特にレシーブのエラー率 (${receptionErrorRate.toFixed(1)}%) が響いています。セッターへ確実に繋ぐファーストタッチを徹底的に強化しましょう。`;
-            suggestedDrills = DRILLS_DATABASE.reception;
-          } else if (serveErrorRate > 15) {
-            priorityChallenge = 'サーブ精度の向上とコントロール安定化';
-            priorityReason = `自チームサーブ時のエラー率が ${serveErrorRate.toFixed(1)}% と高く、貴重なブレイクチャンスを自ら手放しています。プレッシャー下でも一定のフォームとトスを維持し、コントロールされたサーブで相手の守備を崩す練習が最優先です。`;
-            suggestedDrills = DRILLS_DATABASE.serve;
-          } else if (spikeSuccessRate < 40 && (filteredSpikes.length > 0 || spikeAttemptsFromLogs.length > 0)) {
-            priorityChallenge = 'スパイク決定率の向上とネット際の判断力（リバウンド）';
-            priorityReason = `スパイク決定率が ${spikeSuccessRate.toFixed(1)}% と低く、相手のブロックやディフェンスに拾われてラリーを落としています。ブロックを利用したアウト狙いや、崩されたトスに対するリバウンドカバーの意識を共有してください。`;
-            suggestedDrills = DRILLS_DATABASE.spike;
-          } else if (breakRate < 35) {
-            priorityChallenge = 'サーブ＆ブロックの連携強化（ブレイク率向上）';
-            priorityReason = `自チームサーブ時の連続得点率（ブレイク率）が ${breakRate.toFixed(1)}% に留まっています。サーブで相手ターゲットを絞り、ブロッカーがストレートを締めて、ディガーがクロスレシーブに入るという組織守備を整備しましょう。`;
-            suggestedDrills = DRILLS_DATABASE.defense;
-          } else {
-            priorityChallenge = 'ローテーション別守備配置の穴をなくす総合連携';
-            priorityReason = '全体的に良好なスタッツですが、ローテーションごとの守備のばらつきやチャンスボールのイージーミスを抑えることで、より盤石な試合展開が望めます。';
-            suggestedDrills = [...DRILLS_DATABASE.reception.slice(0, 1), ...DRILLS_DATABASE.general];
+          const topLoss = advanced.lossReasonRanking[0];
+          if (topLoss) {
+            const countText = `${topLoss.reason}${topLoss.count}本は全失点${topLoss.totalLosses}点の${topLoss.rate.toFixed(0)}%（${topLoss.count}/${topLoss.totalLosses}点）で、最も多い失点理由です。`;
+            if (topLoss.reason === 'サーブレシーブミス') {
+              priorityChallenge = 'サーブレシーブ（レセプション）の安定化';
+              priorityReason = `${countText} ファーストタッチで直接失点している比率が高いため、サーブレシーブの面作りとポジショニング強化を最優先にしましょう。`;
+              suggestedDrills = DRILLS_DATABASE.reception;
+            } else if (topLoss.reason === 'パスミス') {
+              priorityChallenge = 'パス＆二段トス精度の向上';
+              priorityReason = `${countText} 繋ぎや二段トスでの失点が最大要因です。ボールの下に早く入り、安定した返球・トスの反復練習を最優先にしましょう。`;
+              suggestedDrills = DRILLS_DATABASE.pass;
+            } else if (topLoss.reason === 'スパイクミス' || topLoss.reason === '被ブロック') {
+              priorityChallenge = topLoss.reason === '被ブロック' ? 'ブロック回避とリバウンド対応' : 'スパイク精度向上とミス削減';
+              priorityReason = `${countText} 攻撃の決定率改善と失点削減が直結します。コースの打ち分けやリバウンドカバーの練習を最優先にしましょう。`;
+              suggestedDrills = DRILLS_DATABASE.spike;
+            } else if (topLoss.reason === 'サーブミス') {
+              priorityChallenge = 'サーブコントロールとミスの削減';
+              priorityReason = `${countText} 自チームサーブで直接失点しているため、トスとフォームを安定させて狙うゾーンに入れる練習を最優先にしましょう。`;
+              suggestedDrills = DRILLS_DATABASE.serve;
+            } else if (topLoss.reason === '被スパイク' || topLoss.reason === 'スパイクレシーブミス') {
+              priorityChallenge = 'ブロック＆ディグ連携（守備組織）の強化';
+              priorityReason = `${countText} 相手攻撃を止めきれていないため、ブロックの締め位置とディガーの守備位置の連携確認を最優先にしましょう。`;
+              suggestedDrills = DRILLS_DATABASE.defense;
+            } else {
+              priorityChallenge = `${topLoss.reason}の削減と状況確認`;
+              priorityReason = `${countText} 失点理由の内訳が「${topLoss.reason}」に偏っているため、記録状況の確認と基礎的なミス防止・声かけの徹底を優先しましょう。`;
+              suggestedDrills = [...DRILLS_DATABASE.general, ...DRILLS_DATABASE.reception.slice(0, 1)];
+            }
           }
 
           return {
@@ -1109,11 +1753,21 @@
             priorityReason,
             menuList: suggestedDrills,
             stats: {
+              sideoutCount,
+              oppServeCount: oppServeRallies.length,
               sideoutRate,
+              breakCount,
+              ownServeCount: ownServeRallies.length,
               breakRate,
+              serveErrCount: recordedStats.team.serveErr,
+              serveTotalCount: recordedStats.team.totalServes,
               serveErrorRate,
+              spikePointCount: recordedStats.team.spikePoints,
+              spikeTotalCount: recordedStats.team.totalSpikes,
               spikeSuccessRate,
-              receptionErrorRate
+              receptionErrCount: recordedStats.team.receptionErr,
+              receptionTotalCount: recordedStats.team.totalReceptions,
+              receptionErrorRate,
             }
           };
         };
@@ -1122,114 +1776,11 @@
         const { priorityChallenge, priorityReason, menuList, stats } = analysis;
 
         const calculatedPlayerStats = useMemo(() => {
-          const statsMap = {};
-
-          squadRoster.forEach((p) => {
-            statsMap[p.number] = {
-              number: p.number,
-              name: p.name,
-              position: p.position,
-              totalServes: 0,
-              serveAce: 0,
-              serveEff: 0,
-              serveCut: 0,
-              serveErr: 0,
-              totalSpikes: 0,
-              spikePoints: 0,
-              spikeErrors: 0,
-              spikeBlocked: 0,
-              spikeInPlay: 0,
-              totalReceptions: 0,
-              receptionA: 0,
-              receptionB: 0,
-              receptionC: 0,
-              receptionErr: 0,
-            };
-          });
-
-          const getEntry = (num, name) => {
-            if (!statsMap[num]) {
-              statsMap[num] = {
-                number: num,
-                name: name || `選手 #${num}`,
-                position: 'アタッカー',
-                totalServes: 0,
-                serveAce: 0,
-                serveEff: 0,
-                serveCut: 0,
-                serveErr: 0,
-                totalSpikes: 0,
-                spikePoints: 0,
-                spikeErrors: 0,
-                spikeBlocked: 0,
-                spikeInPlay: 0,
-                totalReceptions: 0,
-                receptionA: 0,
-                receptionB: 0,
-                receptionC: 0,
-                receptionErr: 0,
-              };
+          return [...recordedStats.players].sort((a, b) => {
+            if (sortBy === 'netContribution') {
+              if (b.netContribution !== a.netContribution) return b.netContribution - a.netContribution;
+              return b.scoreContribution - a.scoreContribution;
             }
-            return statsMap[num];
-          };
-
-          filteredRallyLogs.forEach((log) => {
-            if (log.serverBefore === 'own' && log.playerNumber && log.serveEvaluation) {
-              const p = getEntry(log.playerNumber, log.playerName);
-              p.totalServes += 1;
-              if (log.serveEvaluation === 'S') p.serveAce += 1;
-              else if (log.serveEvaluation === 'A') p.serveEff += 1;
-              else if (log.serveEvaluation === 'C') p.serveCut += 1;
-              else if (log.serveEvaluation === 'D') p.serveErr += 1;
-            }
-
-            if (log.serverBefore === 'opp' && log.receptionPlayerNumber && log.receptionEvaluation) {
-              const p = getEntry(log.receptionPlayerNumber, log.receptionPlayerName);
-              p.totalReceptions += 1;
-              if (log.receptionEvaluation === 'A') p.receptionA += 1;
-              else if (log.receptionEvaluation === 'B') p.receptionB += 1;
-              else if (log.receptionEvaluation === 'C') p.receptionC += 1;
-              else if (log.receptionEvaluation === 'ミス') p.receptionErr += 1;
-            }
-
-            if (log.spikePlayerNumber) {
-              const p = getEntry(log.spikePlayerNumber, log.spikePlayerName);
-              p.totalSpikes += 1;
-              if (log.spikeResult === '得点') p.spikePoints += 1;
-              else if (log.spikeResult === 'ミス') p.spikeErrors += 1;
-              else if (log.spikeResult === '被ブロック') p.spikeBlocked += 1;
-              else if (log.spikeResult === '継続') p.spikeInPlay += 1;
-            } else if (log.playerNumber && (log.reason === 'スパイク得点' || log.reason === 'スパイクミス' || log.reason === '被ブロック')) {
-              const p = getEntry(log.playerNumber, log.playerName);
-              p.totalSpikes += 1;
-              if (log.reason === 'スパイク得点' || log.action === 'point') p.spikePoints += 1;
-              else if (log.reason === 'スパイクミス') p.spikeErrors += 1;
-              else if (log.reason === '被ブロック') p.spikeBlocked += 1;
-            }
-          });
-
-          const list = Object.values(statsMap).map((p) => {
-            const serveEfficacy = p.totalServes > 0 ? ((p.serveAce + p.serveEff) / p.totalServes) * 100 : 0;
-            const serveErrorRate = p.totalServes > 0 ? (p.serveErr / p.totalServes) * 100 : 0;
-            const receptionRate = p.totalReceptions > 0 ? ((p.receptionA * 100 + p.receptionB * 50) / (p.totalReceptions * 100)) * 100 : 0;
-            const receptionErrorRate = p.totalReceptions > 0 ? (p.receptionErr / p.totalReceptions) * 100 : 0;
-            const spikeKillRate = p.totalSpikes > 0 ? (p.spikePoints / p.totalSpikes) * 100 : 0;
-            const spikeErrorRate = p.totalSpikes > 0 ? ((p.spikeErrors + p.spikeBlocked) / p.totalSpikes) * 100 : 0;
-            const spikeEffRate = p.totalSpikes > 0 ? ((p.spikePoints - p.spikeErrors) / p.totalSpikes) * 100 : 0;
-
-            return {
-              ...p,
-              serveEfficacy,
-              serveErrorRate,
-              receptionRate,
-              receptionErrorRate,
-              spikeKillRate,
-              spikeErrorRate,
-              spikeEffRate
-            };
-          });
-
-          return list.sort((a, b) => {
             if (sortBy === 'spikeKillRate') {
               if (b.totalSpikes !== a.totalSpikes) return b.totalSpikes - a.totalSpikes;
               return b.spikeKillRate - a.spikeKillRate;
@@ -1242,9 +1793,19 @@
               if (b.totalReceptions !== a.totalReceptions) return b.totalReceptions - a.totalReceptions;
               return b.receptionRate - a.receptionRate;
             }
+            if (sortBy === 'blockPoints') {
+              if (b.blockPoints !== a.blockPoints) return b.blockPoints - a.blockPoints;
+              return b.blockTouches - a.blockTouches;
+            }
             return (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0);
           });
-        }, [filteredRallyLogs, squadRoster, sortBy]);
+        }, [recordedStats, sortBy]);
+
+        const serveFlowPlayers = useMemo(() => {
+          return [...recordedStats.players]
+            .filter((p) => p.serveRallies > 0 || p.totalServes > 0)
+            .sort((a, b) => b.maxServeStreak - a.maxServeStreak || b.serveBreakRate - a.serveBreakRate || b.serveRallies - a.serveRallies);
+        }, [recordedStats]);
 
         const getGrade = (value, type) => {
           if (type === 'err') {
@@ -1260,22 +1821,53 @@
 
         const handleCopyToClipboard = () => {
           const filterTitle = selectedSetFilter === 'all' ? '全セット通算' : `第 ${selectedSetFilter + 1} セット`;
-          const text = `【バレーボール試合分析 練習提案レポート】
+          const rotLines = advanced.rotationStats.map((r) =>
+            `  R${r.rotation}${r.isWeak ? ' [弱点]' : ''}: SO ${formatRate(r.sideoutRate, r.sideoutsWon, r.oppServeTotal, '回')} / BRK ${formatRate(r.breakRate, r.breaksWon, r.ownServeTotal, '回')} / 得点${r.points}・失点${r.losses}`
+          ).join('\n');
+          const recLines = advanced.receptionQualityStats.map((g) =>
+            `  ${g.grade}: ${g.count}本 | 決定率${formatRate(g.spikeKillRate, g.spikeKills, g.spikeAttempts, '本')} | スパイクミス率${formatRate(g.spikeErrorRate, g.spikeErrors, g.spikeAttempts, '本')} | 得点率${formatRate(g.pointRate, g.points, g.count, '回')}${g.grade === 'ミス' ? ` (直接失点${g.directLosses}点)` : ''}`
+          ).join('\n');
+          const lossStreakText = advanced.lossStreaks.length > 0
+            ? advanced.lossStreaks.map((s) => `  ・第${s.setIndex + 1}セット ${s.length}連続失点 (R${s.rotationStart ?? '?'} / きっかけ:${s.triggerReason} / ${s.scoreRange})`).join('\n')
+            : '  ・3連続以上の失点なし';
+          const serveStreakText = advanced.serveBreakStreaks.length > 0
+            ? advanced.serveBreakStreaks.slice(0, 5).map((s) => `  ・第${s.setIndex + 1}セット ${s.serverNumber ? `#${s.serverNumber} ` : ''}${s.serverName}: ${s.count}連続得点 (${s.scoreRange})`).join('\n')
+            : '  ・2連続以上のブレイク記録なし';
+          const playerLines = calculatedPlayerStats
+            .filter((p) => p.totalActions > 0 || p.blockPoints > 0 || p.blockTouches > 0 || p.digs > 0)
+            .map((p) =>
+              `#${p.number} ${p.name} (${p.position})${p.isLowSampleOverall ? ' [本数不足]' : ''}:
+  - 貢献: +${p.scoreContribution} / 失点関与: -${p.lossInvolvement} / 差し引き: ${p.netContribution >= 0 ? '+' : ''}${p.netContribution}
+  - サーブ: 効果率${formatRate(p.serveEfficacy, p.serveAce + p.serveEff, p.totalServes)}${p.isLowSampleServe ? '[参考値]' : ''} / ミス率${formatRate(p.serveErrorRate, p.serveErr, p.totalServes)}
+  - スパイク: 決定率${formatRate(p.spikeKillRate, p.spikePoints, p.totalSpikes)}${p.isLowSampleSpike ? '[参考値]' : ''} / ミス率${formatRate(p.spikeErrorRate, p.spikeErrors + p.spikeBlocked, p.totalSpikes)}
+  - レセプション: 効果率${p.receptionRate.toFixed(0)}%（受数${p.totalReceptions}本）${p.isLowSampleReception ? '[参考値]' : ''} / ミス率${formatRate(p.receptionErrorRate, p.receptionErr, p.totalReceptions)}
+  - 守備: ブロック得点${p.blockPoints} / ブロックタッチ${p.blockTouches} / ディグ成功${p.digs}`
+            ).join('\n');
+
+          const text = `【バレーボール試合分析 レポート】
 対戦相手: ${opponentName || '練習試合'} (${filterTitle})
 試合スタッツ:
-・サイドアウト率 (SO%): ${stats.sideoutRate.toFixed(1)}%
-・ブレイク率 (BRK%): ${stats.breakRate.toFixed(1)}%
-・サーブエラー率: ${stats.serveErrorRate.toFixed(1)}%
-・スパイク決定率: ${stats.spikeSuccessRate.toFixed(1)}%
-・サーブレシーブ失点率: ${stats.receptionErrorRate.toFixed(1)}%
+・サイドアウト率 (SO%): ${formatRate(stats.sideoutRate, stats.sideoutCount, stats.oppServeCount, '回')}
+・ブレイク率 (BRK%): ${formatRate(stats.breakRate, stats.breakCount, stats.ownServeCount, '回')}
+・サーブエラー率: ${formatRate(stats.serveErrorRate, stats.serveErrCount, stats.serveTotalCount, '本')}
+・スパイク決定率: ${formatRate(stats.spikeSuccessRate, stats.spikePointCount, stats.spikeTotalCount, '本')}
+・サーブレシーブ失点率: ${formatRate(stats.receptionErrorRate, stats.receptionErrCount, stats.receptionTotalCount, '本')}
+
+■ ローテーション別分析${advanced.excludedNoRotationCount > 0 ? `（ローテ未記録除外: ${advanced.excludedNoRotationCount}件）` : ''}:
+${rotLines}
+
+■ レセプションの質と攻撃の関係:
+${recLines}
+まとめ: ${advanced.receptionSummaryText}
+
+■ 連続失点(3点以上):
+${lossStreakText}
+
+■ 自チーム連続得点(サーブ時ブレイク):
+${serveStreakText}
 
 ■ 個人スタッツ記録:
-${calculatedPlayerStats.filter((p) => p.totalServes > 0 || p.totalSpikes > 0 || p.totalReceptions > 0).map((p) =>
-  `#${p.number} ${p.name} (${p.position}):
-  - サーブ: 打数 ${p.totalServes}, 効果率 ${p.serveEfficacy.toFixed(1)}%, ミス率 ${p.serveErrorRate.toFixed(1)}%
-  - スパイク: 打数 ${p.totalSpikes}, 決定率 ${p.spikeKillRate.toFixed(1)}%, ミス率 ${p.spikeErrorRate.toFixed(1)}%
-  - レセプション: 受数 ${p.totalReceptions}, 効果率 ${p.receptionRate.toFixed(1)}%, ミス率 ${p.receptionErrorRate.toFixed(1)}%`
-).join('\n')}
+${playerLines}
 
 ■ 最優先課題: ${priorityChallenge}
 理由: ${priorityReason}
@@ -1302,6 +1894,12 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
         const totalSetCount = Math.max(sets.length, currentSetIndex + 1);
         const setTabs = Array.from({ length: totalSetCount }, (_, idx) => idx);
         const displayPlayers = calculatedPlayerStats;
+        const { dataWarnings } = advanced;
+        const hasAnyDataWarning =
+          dataWarnings.hasScoreMismatch ||
+          dataWarnings.missingServeTotalCount > 0 ||
+          dataWarnings.missingReceptionTotalCount > 0 ||
+          dataWarnings.excludedNoRotationCount > 0;
 
         return (
           <div id="practice-suggestions-view" className="space-y-6">
@@ -1416,11 +2014,11 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
               <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                 {[
-                  { label: 'サイドアウト率', value: stats.sideoutRate, sub: '相手サーブ時の得点率', type: 'so', suffix: '%' },
-                  { label: 'ブレイク率', value: stats.breakRate, sub: '自サーブ連続得点率', type: 'brk', suffix: '%' },
-                  { label: 'サーブエラー率', value: stats.serveErrorRate, sub: 'サーブ時の直接失点率', type: 'err', suffix: '%' },
-                  { label: 'スパイク決定率', value: stats.spikeSuccessRate, sub: 'アタック得点率', type: 'spk', suffix: '%' },
-                  { label: 'レシーブ失点率', value: stats.receptionErrorRate, sub: '相手サーブ被エース率', type: 'err', suffix: '%' }
+                  { label: 'サイドアウト率', value: stats.sideoutRate, countLabel: `${stats.sideoutCount}/${stats.oppServeCount}回`, sub: '相手サーブ時の得点率', type: 'so', suffix: '%' },
+                  { label: 'ブレイク率', value: stats.breakRate, countLabel: `${stats.breakCount}/${stats.ownServeCount}回`, sub: '自サーブ連続得点率', type: 'brk', suffix: '%' },
+                  { label: 'サーブエラー率', value: stats.serveErrorRate, countLabel: `${stats.serveErrCount}/${stats.serveTotalCount}本`, sub: '評価記録サーブのD率', type: 'err', suffix: '%' },
+                  { label: 'スパイク決定率', value: stats.spikeSuccessRate, countLabel: `${stats.spikePointCount}/${stats.spikeTotalCount}本`, sub: '個人表と同条件の打数基準', type: 'spk', suffix: '%' },
+                  { label: 'レシーブ失点率', value: stats.receptionErrorRate, countLabel: `${stats.receptionErrCount}/${stats.receptionTotalCount}本`, sub: '評価記録受数のミス率', type: 'err', suffix: '%' }
                 ].map((item) => {
                   const grade = getGrade(item.value, item.type);
                   return (
@@ -1431,7 +2029,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                           {item.value.toFixed(0)}
                           <span className="text-sm font-normal text-slate-400 ml-0.5">{item.suffix}</span>
                         </span>
-                        <span className="text-xs text-slate-500 block leading-tight mt-1">{item.sub}</span>
+                        <span className="text-[11px] font-mono text-slate-300 block">（{item.countLabel}）</span>
+                        <span className="text-[10px] text-slate-500 block leading-tight">{item.sub}</span>
                       </div>
                       <div className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-full border flex items-center justify-center font-black text-sm font-mono ${grade.bg}`}>
                         {grade.label}
@@ -1442,6 +2041,286 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               </div>
             </div>
 
+            {hasAnyDataWarning && (
+              <div className="bg-amber-950/30 border border-amber-500/30 rounded-2xl p-4 space-y-2 shadow-lg">
+                <div className="flex items-center gap-2 text-amber-300 font-black text-xs">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>データ不足・記録漏れの確認</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-amber-100/90">
+                  {dataWarnings.hasScoreMismatch && (
+                    <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
+                      スコア合計 <span className="font-mono font-bold text-amber-300">{dataWarnings.scoreExpected}点</span> と、記録された得点・失点ラリー数 <span className="font-mono font-bold text-amber-300">{dataWarnings.rallyCount}件</span> が一致していません（差 {dataWarnings.scoreDiff > 0 ? `+${dataWarnings.scoreDiff}` : dataWarnings.scoreDiff}件）。
+                    </div>
+                  )}
+                  {dataWarnings.missingServeTotalCount > 0 && (
+                    <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
+                      自チームサーブのラリーのうち、選手またはサーブ評価が未記録のデータが <span className="font-mono font-bold text-amber-300">{dataWarnings.missingServeTotalCount}件</span> あります（選手未記録 {dataWarnings.missingServePlayerCount}件／評価未記録 {dataWarnings.missingServeEvalCount}件）。
+                    </div>
+                  )}
+                  {dataWarnings.missingReceptionTotalCount > 0 && (
+                    <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
+                      相手サーブのラリーのうち、レセプション選手または評価が未記録のデータが <span className="font-mono font-bold text-amber-300">{dataWarnings.missingReceptionTotalCount}件</span> あります（選手未記録 {dataWarnings.missingReceptionPlayerCount}件／評価未記録 {dataWarnings.missingReceptionEvalCount}件）。
+                    </div>
+                  )}
+                  {dataWarnings.excludedNoRotationCount > 0 && (
+                    <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
+                      ローテーション（rotationBefore）が未記録のラリー <span className="font-mono font-bold text-amber-300">{dataWarnings.excludedNoRotationCount}件</span> を、ローテーション別集計から除外しています。
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 1. Rotation-by-rotation Analysis */}
+            <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-3 page-break-inside-avoid">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-3">
+                <div>
+                  <h3 className="text-base font-black text-white flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-cyan-400" />
+                    <span>ローテーション別分析 (R1〜R6)</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    相手サーブ時の失点が最も多いローテーションを「弱いローテーション」として強調表示します。
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  {advanced.weakRotations.length > 0 && (
+                    <span className="px-2.5 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 font-bold">
+                      弱いローテ: {advanced.weakRotations.map((r) => `R${r}`).join('・')}
+                    </span>
+                  )}
+                  <span className="px-2.5 py-1 rounded-lg bg-[#0F172A] border border-white/10 text-slate-400 font-mono">
+                    除外件数: {advanced.excludedNoRotationCount}件
+                  </span>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-white/5">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-[#0F172A] text-[11px] text-slate-400 font-bold border-b border-white/10">
+                    <tr>
+                      <th className="py-2.5 px-3">ローテ</th>
+                      <th className="py-2.5 px-3 text-center">サイドアウト率</th>
+                      <th className="py-2.5 px-3 text-center">ブレイク率</th>
+                      <th className="py-2.5 px-3 text-center">得点</th>
+                      <th className="py-2.5 px-3 text-center">失点</th>
+                      <th className="py-2.5 px-3 text-center">相手サーブ失点</th>
+                      <th className="py-2.5 px-3 text-center">判定</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5 font-mono">
+                    {advanced.rotationStats.map((r) => (
+                      <tr key={r.rotation} className={r.isWeak ? 'bg-red-950/25' : 'hover:bg-white/[0.02]'}>
+                        <td className="py-2.5 px-3 font-black text-white">R{r.rotation}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className={r.oppServeTotal > 0 ? (r.sideoutRate >= 50 ? 'text-emerald-400 font-bold' : r.sideoutRate < 40 ? 'text-red-400 font-bold' : 'text-amber-300 font-bold') : 'text-slate-500'}>
+                            {formatRate(r.sideoutRate, r.sideoutsWon, r.oppServeTotal, '回')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className={r.ownServeTotal > 0 ? (r.breakRate >= 40 ? 'text-cyan-300 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
+                            {formatRate(r.breakRate, r.breaksWon, r.ownServeTotal, '回')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center text-blue-300 font-bold">{r.points}</td>
+                        <td className="py-2.5 px-3 text-center text-rose-300 font-bold">{r.losses}</td>
+                        <td className="py-2.5 px-3 text-center font-bold">
+                          <span className={r.isWeak ? 'text-red-400' : 'text-slate-300'}>{r.oppServeLosses}</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-sans">
+                          {r.isWeak ? (
+                            <span className="inline-block px-2 py-0.5 rounded bg-red-500/20 border border-red-500/40 text-red-300 text-[10px] font-bold">
+                              弱いローテ
+                            </span>
+                          ) : r.total === 0 ? (
+                            <span className="text-[10px] text-slate-500">記録なし</span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 2. Reception Quality vs Attack */}
+            <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-3 page-break-inside-avoid">
+              <div className="border-b border-white/5 pb-3">
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <Target className="w-4 h-4 text-emerald-400" />
+                  <span>レセプションの質と攻撃の関係</span>
+                </h3>
+                <p className="text-xs text-slate-300 bg-[#0F172A] border border-white/5 rounded-xl px-3.5 py-2.5 mt-2 leading-relaxed">
+                  {advanced.receptionSummaryText}
+                </p>
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-white/5">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-[#0F172A] text-[11px] text-slate-400 font-bold border-b border-white/10">
+                    <tr>
+                      <th className="py-2.5 px-3">評価</th>
+                      <th className="py-2.5 px-3 text-center">本数</th>
+                      <th className="py-2.5 px-3 text-center">スパイク決定率</th>
+                      <th className="py-2.5 px-3 text-center">スパイクミス率（被ブロック含）</th>
+                      <th className="py-2.5 px-3 text-center">ラリー得点率</th>
+                      <th className="py-2.5 px-3 text-center">備考</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5 font-mono">
+                    {advanced.receptionQualityStats.map((g) => (
+                      <tr key={g.grade} className={g.grade === 'ミス' ? 'bg-red-950/20' : 'hover:bg-white/[0.02]'}>
+                        <td className="py-2.5 px-3 font-black font-sans text-white">{g.grade}</td>
+                        <td className="py-2.5 px-3 text-center font-bold text-white">{g.count}本</td>
+                        <td className="py-2.5 px-3 text-center">
+                          {g.grade === 'ミス' ? (
+                            <span className="text-slate-500">-</span>
+                          ) : (
+                            <span className={g.spikeAttempts > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
+                              {formatRate(g.spikeKillRate, g.spikeKills, g.spikeAttempts, '本')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {g.grade === 'ミス' ? (
+                            <span className="text-slate-500">-</span>
+                          ) : (
+                            <span className={g.spikeAttempts > 0 ? (g.spikeErrorRate >= 25 ? 'text-red-400 font-bold' : 'text-amber-300 font-bold') : 'text-slate-500'}>
+                              {formatRate(g.spikeErrorRate, g.spikeErrors, g.spikeAttempts, '本')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className={g.count > 0 ? (g.pointRate >= 50 ? 'text-blue-300 font-bold' : g.grade === 'ミス' ? 'text-red-400 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
+                            {formatRate(g.pointRate, g.points, g.count, '回')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-sans text-[11px]">
+                          {g.grade === 'ミス' ? (
+                            <span className="text-red-300 font-bold">直接失点 {g.directLosses}点</span>
+                          ) : (
+                            <span className="text-slate-500">連動スパイク {g.spikeAttempts}本</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 3. Consecutive Losses / Points & Serve Flow */}
+            <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-4 page-break-inside-avoid">
+              <div className="border-b border-white/5 pb-3">
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-amber-400" />
+                  <span>連続失点・連続得点・サーブの流れ分析</span>
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-[#0F172A] border border-red-500/20 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-red-400">3点以上の連続失点</span>
+                    <span className="text-xs font-mono font-bold text-red-300 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded">
+                      計 {advanced.lossStreaks.length} 回
+                    </span>
+                  </div>
+                  {advanced.lossStreaks.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-2">3点以上の連続失点は記録されていません。</div>
+                  ) : (
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                      {advanced.lossStreaks.map((s, idx) => (
+                        <div key={idx} className="bg-[#1E293B] border border-white/5 rounded-xl p-2.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-red-300">第{s.setIndex + 1}セット：{s.length}連続失点</span>
+                            <span className="font-mono text-[11px] text-slate-400">{s.scoreRange}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5">
+                            <span>ローテ: <strong className="font-mono text-white">{s.rotations.length > 0 ? s.rotations.map((r) => `R${r}`).join('→') : '未記録'}</strong></span>
+                            <span>きっかけ: <strong className="text-amber-300">{s.triggerReason}</strong></span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[#0F172A] border border-cyan-500/20 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-cyan-300">自チーム連続得点（サーブ時ブレイク）</span>
+                    <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded">
+                      計 {advanced.serveBreakStreaks.length} 回
+                    </span>
+                  </div>
+                  {advanced.serveBreakStreaks.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-2">自チームサーブ時の2連続以上の得点はまだありません。</div>
+                  ) : (
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                      {advanced.serveBreakStreaks.map((s, idx) => (
+                        <div key={idx} className="bg-[#1E293B] border border-white/5 rounded-xl p-2.5 text-xs flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-white">
+                              {s.serverNumber ? `#${s.serverNumber} ` : ''}{s.serverName}
+                              <span className="ml-2 font-mono text-cyan-300 font-black">{s.count}連続得点</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              第{s.setIndex + 1}セット / {s.rotationStart ? `R${s.rotationStart}` : 'ローテ未記録'} / {s.scoreRange}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {serveFlowPlayers.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="text-xs font-bold text-slate-300">選手別サーブ流れ分析</div>
+                  <div className="overflow-x-auto rounded-2xl border border-white/5">
+                    <table className="w-full text-left text-xs text-slate-300">
+                      <thead className="bg-[#0F172A] text-[11px] text-slate-400 font-bold border-b border-white/10">
+                        <tr>
+                          <th className="py-2 px-3">サーバー</th>
+                          <th className="py-2 px-2 text-center">最大連続得点</th>
+                          <th className="py-2 px-2 text-center">ブレイク率</th>
+                          <th className="py-2 px-2 text-center">サーブミス率</th>
+                          <th className="py-2 px-2 text-center">相手を崩した回数（A）</th>
+                          <th className="py-2 px-2 text-center">崩した後の得点率</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5 font-mono">
+                        {serveFlowPlayers.map((p) => (
+                          <tr key={p.number} className="hover:bg-white/[0.02]">
+                            <td className="py-2 px-3 font-sans font-bold text-white">
+                              <span className="font-mono text-blue-400 mr-1.5">#{p.number}</span>{p.name}
+                              {p.isLowSampleServe && <span className="ml-1.5 text-[10px] text-slate-500 font-normal">参考値</span>}
+                            </td>
+                            <td className="py-2 px-2 text-center font-bold text-cyan-300">{p.maxServeStreak}点</td>
+                            <td className={`py-2 px-2 text-center ${p.serveRallies < 10 ? 'text-slate-400' : 'text-white font-bold'}`}>
+                              {formatRate(p.serveBreakRate, p.serveBreaks, p.serveRallies, '回')}
+                            </td>
+                            <td className={`py-2 px-2 text-center ${p.isLowSampleServe ? 'text-slate-400' : p.serveErrorRate > 15 ? 'text-red-400 font-bold' : 'text-slate-200'}`}>
+                              {formatRate(p.serveErrorRate, p.serveErr, p.totalServes, '本')}
+                            </td>
+                            <td className="py-2 px-2 text-center text-blue-300 font-bold">{p.serveDisruptCount}回</td>
+                            <td className={`py-2 px-2 text-center ${p.serveDisruptCount < 5 ? 'text-slate-400' : 'text-emerald-300 font-bold'}`}>
+                              {formatRate(p.serveDisruptPointRate, p.serveDisruptPoints, p.serveDisruptCount, '回')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Individual Player Stats */}
             <div id="player-individual-stats-section" className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 pb-4">
                 <div className="space-y-1">
@@ -1457,7 +2336,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">
-                    サーブ効果率・ミス率、スパイク打数・決定率・ミス率、サーブレシーブ効果率・ミス率をリアルタイムに視覚化
+                    得点貢献（スパイク得点＋エース＋ブロック得点）・失点関与（スパイクミス＋被ブロック＋サーブミス＋レセプションミス）・差し引きを表示します。打数・受数が10本未満は「本数不足／参考値」と表示します。
                   </p>
                 </div>
 
@@ -1472,9 +2351,11 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                       onChange={(e) => setSortBy(e.target.value)}
                       className="bg-transparent text-white font-bold px-2 py-1 outline-none cursor-pointer"
                     >
+                      <option value="netContribution" className="bg-slate-900 text-white">差し引き（貢献−失点関与）順</option>
                       <option value="spikeKillRate" className="bg-slate-900 text-white">スパイク決定率順</option>
                       <option value="serveEfficacy" className="bg-slate-900 text-white">サーブ効果率順</option>
                       <option value="receptionRate" className="bg-slate-900 text-white">レセプション効果率順</option>
+                      <option value="blockPoints" className="bg-slate-900 text-white">ブロック得点順</option>
                       <option value="number" className="bg-slate-900 text-white">背番号順</option>
                     </select>
                   </div>
@@ -1511,7 +2392,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               {playerStatsViewMode === 'card' ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {displayPlayers.map((player) => {
-                    const hasActivity = player.totalServes > 0 || player.totalSpikes > 0 || player.totalReceptions > 0;
+                    const hasActivity = player.totalActions > 0 || player.blockPoints > 0 || player.blockTouches > 0 || player.digs > 0;
                     return (
                       <div
                         key={player.number}
@@ -1527,20 +2408,43 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                               #{player.number}
                             </div>
                             <div>
-                              <div className="font-bold text-white text-sm flex items-center gap-1.5">
+                              <div className="font-bold text-white text-sm flex items-center flex-wrap gap-1.5">
                                 <span>{player.name || `選手 #${player.number}`}</span>
                                 <span className="text-[10px] text-slate-400 bg-slate-800/80 px-1.5 py-0.5 rounded font-normal">
                                   {player.position}
                                 </span>
+                                {hasActivity && player.isLowSampleOverall && (
+                                  <span className="text-[9px] text-slate-300 bg-slate-800 border border-white/10 px-1.5 py-0.5 rounded font-bold">
+                                    本数不足
+                                  </span>
+                                )}
                               </div>
                               <span className="text-[10px] text-slate-500 font-mono">
-                                {hasActivity ? '出場中・記録あり' : '記録待機'}
+                                {hasActivity ? `打数・受数 計${player.totalActions}本` : '記録待機'}
                               </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="mt-3 space-y-3">
+                        {/* Contribution summary */}
+                        <div className="grid grid-cols-3 gap-1.5 mt-3 text-center font-mono">
+                          <div className="bg-[#1E293B]/80 rounded-xl p-2 border border-white/5">
+                            <span className="text-[9px] font-sans text-slate-400 block">得点貢献</span>
+                            <span className="text-base font-black text-emerald-400">+{player.scoreContribution}</span>
+                          </div>
+                          <div className="bg-[#1E293B]/80 rounded-xl p-2 border border-white/5">
+                            <span className="text-[9px] font-sans text-slate-400 block">失点関与</span>
+                            <span className="text-base font-black text-rose-400">-{player.lossInvolvement}</span>
+                          </div>
+                          <div className="bg-[#1E293B]/80 rounded-xl p-2 border border-white/5">
+                            <span className="text-[9px] font-sans text-slate-400 block">差し引き</span>
+                            <span className={`text-base font-black ${player.netContribution > 0 ? 'text-blue-400' : player.netContribution < 0 ? 'text-amber-400' : 'text-slate-300'}`}>
+                              {player.netContribution > 0 ? `+${player.netContribution}` : player.netContribution}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 space-y-2.5">
                           <div className="bg-[#1E293B]/60 p-2.5 rounded-xl border border-white/5 space-y-1.5">
                             <div className="flex items-center justify-between text-xs">
                               <span className="font-bold text-slate-300 flex items-center gap-1">
@@ -1548,43 +2452,40 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 スパイク
                               </span>
                               <span className="font-mono text-[11px] text-slate-400">
-                                打数: <strong className="text-white text-xs">{player.totalSpikes}</strong> 本
+                                打数: <strong className="text-white text-xs">{player.totalSpikes}</strong>本
+                                {player.isLowSampleSpike && player.totalSpikes > 0 && <span className="ml-1 text-[9px] text-slate-500">参考値</span>}
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2 pt-1">
+                            <div className="grid grid-cols-2 gap-2 pt-0.5">
                               <div>
                                 <div className="flex justify-between text-[10px] text-slate-400 mb-0.5 font-medium">
                                   <span>決定率</span>
-                                  <span className={`font-mono font-bold ${player.spikeKillRate >= 40 ? 'text-emerald-400' : 'text-slate-200'}`}>
-                                    {player.spikeKillRate.toFixed(1)}%
+                                  <span className={`font-mono font-bold ${player.isLowSampleSpike ? 'text-slate-400' : player.spikeKillRate >= 40 ? 'text-emerald-400' : 'text-slate-200'}`}>
+                                    {player.spikeKillRate.toFixed(0)}% ({player.spikePoints}/{player.totalSpikes})
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                   <div
-                                    className={`h-full transition-all duration-500 ${
-                                      player.spikeKillRate >= 40 ? 'bg-emerald-400' : 'bg-rose-400'
-                                    }`}
+                                    className={`h-full transition-all duration-500 ${player.isLowSampleSpike ? 'bg-slate-600' : player.spikeKillRate >= 40 ? 'bg-emerald-400' : 'bg-rose-400'}`}
                                     style={{ width: `${Math.min(100, player.spikeKillRate)}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">得点: {player.spikePoints}</span>
                               </div>
 
                               <div>
                                 <div className="flex justify-between text-[10px] text-slate-400 mb-0.5 font-medium">
                                   <span>ミス率</span>
-                                  <span className={`font-mono font-bold ${player.spikeErrorRate > 20 ? 'text-rose-400' : 'text-slate-300'}`}>
-                                    {player.spikeErrorRate.toFixed(1)}%
+                                  <span className={`font-mono font-bold ${player.isLowSampleSpike ? 'text-slate-400' : player.spikeErrorRate > 20 ? 'text-rose-400' : 'text-slate-300'}`}>
+                                    {player.spikeErrorRate.toFixed(0)}% ({player.spikeErrors + player.spikeBlocked}/{player.totalSpikes})
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                   <div
-                                    className="bg-amber-400 h-full transition-all duration-500"
+                                    className={`h-full transition-all duration-500 ${player.isLowSampleSpike ? 'bg-slate-600' : 'bg-amber-400'}`}
                                     style={{ width: `${Math.min(100, player.spikeErrorRate)}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">ミス: {player.spikeErrors + player.spikeBlocked}</span>
                               </div>
                             </div>
                           </div>
@@ -1596,41 +2497,41 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 サーブ
                               </span>
                               <span className="font-mono text-[11px] text-slate-400">
-                                打数: <strong className="text-white text-xs">{player.totalServes}</strong> 本
+                                打数: <strong className="text-white text-xs">{player.totalServes}</strong>本
+                                {player.isLowSampleServe && player.totalServes > 0 && <span className="ml-1 text-[9px] text-slate-500">参考値</span>}
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2 pt-1">
+                            <div className="grid grid-cols-2 gap-2 pt-0.5">
                               <div>
                                 <div className="flex justify-between text-[10px] text-slate-400 mb-0.5 font-medium">
                                   <span>効果率</span>
-                                  <span className={`font-mono font-bold ${player.serveEfficacy >= 20 ? 'text-emerald-400' : 'text-blue-300'}`}>
-                                    {player.serveEfficacy.toFixed(1)}%
+                                  <span className={`font-mono font-bold ${player.isLowSampleServe ? 'text-slate-400' : player.serveEfficacy >= 20 ? 'text-emerald-400' : 'text-blue-300'}`}>
+                                    {player.serveEfficacy.toFixed(0)}% ({player.serveAce + player.serveEff}/{player.totalServes})
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                   <div
-                                    className="bg-blue-400 h-full transition-all duration-500"
+                                    className={`h-full transition-all duration-500 ${player.isLowSampleServe ? 'bg-slate-600' : 'bg-blue-400'}`}
                                     style={{ width: `${Math.min(100, player.serveEfficacy)}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">エース: {player.serveAce} / 効果: {player.serveEff}</span>
+                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">S:{player.serveAce} / A:{player.serveEff} / 最大{player.maxServeStreak}連続</span>
                               </div>
 
                               <div>
                                 <div className="flex justify-between text-[10px] text-slate-400 mb-0.5 font-medium">
                                   <span>ミス率</span>
-                                  <span className={`font-mono font-bold ${player.serveErrorRate > 15 ? 'text-rose-400' : 'text-slate-300'}`}>
-                                    {player.serveErrorRate.toFixed(1)}%
+                                  <span className={`font-mono font-bold ${player.isLowSampleServe ? 'text-slate-400' : player.serveErrorRate > 15 ? 'text-rose-400' : 'text-slate-300'}`}>
+                                    {player.serveErrorRate.toFixed(0)}% ({player.serveErr}/{player.totalServes})
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                   <div
-                                    className="bg-red-400 h-full transition-all duration-500"
+                                    className={`h-full transition-all duration-500 ${player.isLowSampleServe ? 'bg-slate-600' : 'bg-red-400'}`}
                                     style={{ width: `${Math.min(100, player.serveErrorRate)}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">ミス: {player.serveErr}</span>
                               </div>
                             </div>
                           </div>
@@ -1642,42 +2543,56 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 サーブレシーブ
                               </span>
                               <span className="font-mono text-[11px] text-slate-400">
-                                受数: <strong className="text-white text-xs">{player.totalReceptions}</strong> 本
+                                受数: <strong className="text-white text-xs">{player.totalReceptions}</strong>本
+                                {player.isLowSampleReception && player.totalReceptions > 0 && <span className="ml-1 text-[9px] text-slate-500">参考値</span>}
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2 pt-1">
+                            <div className="grid grid-cols-2 gap-2 pt-0.5">
                               <div>
                                 <div className="flex justify-between text-[10px] text-slate-400 mb-0.5 font-medium">
-                                  <span>効果率(成功率)</span>
-                                  <span className={`font-mono font-bold ${player.receptionRate >= 60 ? 'text-emerald-400' : 'text-slate-200'}`}>
-                                    {player.receptionRate.toFixed(1)}%
+                                  <span>効果率</span>
+                                  <span className={`font-mono font-bold ${player.isLowSampleReception ? 'text-slate-400' : player.receptionRate >= 60 ? 'text-emerald-400' : 'text-slate-200'}`}>
+                                    {player.receptionRate.toFixed(0)}% (A:{player.receptionA}/B:{player.receptionB})
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                   <div
-                                    className="bg-emerald-400 h-full transition-all duration-500"
+                                    className={`h-full transition-all duration-500 ${player.isLowSampleReception ? 'bg-slate-600' : 'bg-emerald-400'}`}
                                     style={{ width: `${Math.min(100, player.receptionRate)}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">Aパス: {player.receptionA} / B: {player.receptionB}</span>
                               </div>
 
                               <div>
                                 <div className="flex justify-between text-[10px] text-slate-400 mb-0.5 font-medium">
                                   <span>ミス率</span>
-                                  <span className={`font-mono font-bold ${player.receptionErrorRate > 15 ? 'text-rose-400' : 'text-slate-300'}`}>
-                                    {player.receptionErrorRate.toFixed(1)}%
+                                  <span className={`font-mono font-bold ${player.isLowSampleReception ? 'text-slate-400' : player.receptionErrorRate > 15 ? 'text-rose-400' : 'text-slate-300'}`}>
+                                    {player.receptionErrorRate.toFixed(0)}% ({player.receptionErr}/{player.totalReceptions})
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                   <div
-                                    className="bg-red-400 h-full transition-all duration-500"
+                                    className={`h-full transition-all duration-500 ${player.isLowSampleReception ? 'bg-slate-600' : 'bg-red-400'}`}
                                     style={{ width: `${Math.min(100, player.receptionErrorRate)}%` }}
                                   />
                                 </div>
-                                <span className="text-[9px] text-slate-500 font-mono block mt-0.5">ミス: {player.receptionErr}</span>
                               </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 text-center text-[10px] font-mono">
+                            <div className="bg-[#1E293B]/60 rounded-lg py-1.5 px-1 border border-white/5">
+                              <span className="text-slate-500 font-sans block text-[9px]">ブロック得点</span>
+                              <span className="font-bold text-indigo-300">{player.blockPoints}</span>
+                            </div>
+                            <div className="bg-[#1E293B]/60 rounded-lg py-1.5 px-1 border border-white/5">
+                              <span className="text-slate-500 font-sans block text-[9px]">ブロックタッチ</span>
+                              <span className="font-bold text-slate-200">{player.blockTouches}</span>
+                            </div>
+                            <div className="bg-[#1E293B]/60 rounded-lg py-1.5 px-1 border border-white/5">
+                              <span className="text-slate-500 font-sans block text-[9px]">ディグ成功</span>
+                              <span className="font-bold text-cyan-300">{player.digs}</span>
                             </div>
                           </div>
                         </div>
@@ -1688,39 +2603,62 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               ) : (
                 <div className="overflow-x-auto rounded-2xl border border-white/5">
                   <table className="w-full text-left text-xs text-slate-300">
-                    <thead className="bg-[#0F172A] text-[11px] text-slate-400 uppercase font-bold border-b border-white/10">
+                    <thead className="bg-[#0F172A] text-[10px] text-slate-400 font-bold border-b border-white/10">
                       <tr>
                         <th className="py-3 px-3">選手</th>
-                        <th className="py-3 px-2 text-center bg-blue-950/20">サーブ打数</th>
-                        <th className="py-3 px-2 text-center bg-blue-950/20 text-blue-400">サーブ効果率</th>
-                        <th className="py-3 px-2 text-center bg-blue-950/20 text-red-400">サーブミス率</th>
-                        <th className="py-3 px-2 text-center bg-rose-950/20">スパイク打数</th>
-                        <th className="py-3 px-2 text-center bg-rose-950/20 text-rose-400">スパイク決定率</th>
-                        <th className="py-3 px-2 text-center bg-rose-950/20 text-amber-400">スパイクミス率</th>
-                        <th className="py-3 px-2 text-center bg-emerald-950/20">レセプション受数</th>
-                        <th className="py-3 px-2 text-center bg-emerald-950/20 text-emerald-400">レセプション効果率</th>
-                        <th className="py-3 px-2 text-center bg-emerald-950/20 text-red-400">レセプションミス率</th>
+                        <th className="py-3 px-2 text-center bg-slate-900/50 text-emerald-400">貢献</th>
+                        <th className="py-3 px-2 text-center bg-slate-900/50 text-rose-400">失点関与</th>
+                        <th className="py-3 px-2 text-center bg-slate-900/50 text-blue-300">差引</th>
+                        <th className="py-3 px-2 text-center bg-blue-950/20">サーブ効果率</th>
+                        <th className="py-3 px-2 text-center bg-blue-950/20">サーブミス率</th>
+                        <th className="py-3 px-2 text-center bg-rose-950/20">スパイク決定率</th>
+                        <th className="py-3 px-2 text-center bg-rose-950/20">スパイクミス率</th>
+                        <th className="py-3 px-2 text-center bg-emerald-950/20">レセプ効果率</th>
+                        <th className="py-3 px-2 text-center bg-emerald-950/20">レセプミス率</th>
+                        <th className="py-3 px-2 text-center">B得</th>
+                        <th className="py-3 px-2 text-center">B触</th>
+                        <th className="py-3 px-2 text-center">ディグ</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/5 font-mono">
+                    <tbody className="divide-y divide-white/5 font-mono text-[11px]">
                       {displayPlayers.map((p) => (
                         <tr key={p.number} className="hover:bg-white/[0.02] transition-colors">
-                          <td className="py-2.5 px-3 font-sans">
+                          <td className="py-2.5 px-3 font-sans whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono font-bold text-blue-400">#{p.number}</span>
                               <span className="font-bold text-white">{p.name}</span>
-                              <span className="text-[10px] text-slate-500 bg-slate-900 px-1 py-0.5 rounded">{p.position}</span>
+                              <span className="text-[9px] text-slate-500 bg-slate-900 px-1 py-0.5 rounded">{p.position}</span>
+                              {p.totalActions > 0 && p.isLowSampleOverall && (
+                                <span className="text-[9px] text-slate-400 bg-slate-800 px-1 py-0.5 rounded">本数不足</span>
+                              )}
                             </div>
                           </td>
-                          <td className="py-2.5 px-2 text-center bg-blue-950/10 font-bold text-white">{p.totalServes}</td>
-                          <td className="py-2.5 px-2 text-center bg-blue-950/10 font-bold text-blue-300">{p.serveEfficacy.toFixed(1)}%</td>
-                          <td className="py-2.5 px-2 text-center bg-blue-950/10 text-slate-400">{p.serveErrorRate.toFixed(1)}%</td>
-                          <td className="py-2.5 px-2 text-center bg-rose-950/10 font-bold text-white">{p.totalSpikes}</td>
-                          <td className="py-2.5 px-2 text-center bg-rose-950/10 font-bold text-rose-300">{p.spikeKillRate.toFixed(1)}%</td>
-                          <td className="py-2.5 px-2 text-center bg-rose-950/10 text-slate-400">{p.spikeErrorRate.toFixed(1)}%</td>
-                          <td className="py-2.5 px-2 text-center bg-emerald-950/10 font-bold text-white">{p.totalReceptions}</td>
-                          <td className="py-2.5 px-2 text-center bg-emerald-950/10 font-bold text-emerald-300">{p.receptionRate.toFixed(1)}%</td>
-                          <td className="py-2.5 px-2 text-center bg-emerald-950/10 text-slate-400">{p.receptionErrorRate.toFixed(1)}%</td>
+                          <td className="py-2.5 px-2 text-center font-bold text-emerald-400">+{p.scoreContribution}</td>
+                          <td className="py-2.5 px-2 text-center font-bold text-rose-400">-{p.lossInvolvement}</td>
+                          <td className={`py-2.5 px-2 text-center font-black ${p.netContribution > 0 ? 'text-blue-300' : p.netContribution < 0 ? 'text-amber-300' : 'text-slate-400'}`}>
+                            {p.netContribution > 0 ? `+${p.netContribution}` : p.netContribution}
+                          </td>
+                          <td className={`py-2.5 px-2 text-center bg-blue-950/10 ${p.isLowSampleServe ? 'text-slate-500' : 'font-bold text-blue-300'}`}>
+                            {p.serveEfficacy.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.serveAce + p.serveEff}/{p.totalServes}{p.isLowSampleServe && p.totalServes > 0 ? ' 参考値' : ''}</span>
+                          </td>
+                          <td className={`py-2.5 px-2 text-center bg-blue-950/10 ${p.isLowSampleServe ? 'text-slate-500' : 'text-slate-300'}`}>
+                            {p.serveErrorRate.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.serveErr}/{p.totalServes}</span>
+                          </td>
+                          <td className={`py-2.5 px-2 text-center bg-rose-950/10 ${p.isLowSampleSpike ? 'text-slate-500' : 'font-bold text-rose-300'}`}>
+                            {p.spikeKillRate.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.spikePoints}/{p.totalSpikes}{p.isLowSampleSpike && p.totalSpikes > 0 ? ' 参考値' : ''}</span>
+                          </td>
+                          <td className={`py-2.5 px-2 text-center bg-rose-950/10 ${p.isLowSampleSpike ? 'text-slate-500' : 'text-slate-300'}`}>
+                            {p.spikeErrorRate.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.spikeErrors + p.spikeBlocked}/{p.totalSpikes}</span>
+                          </td>
+                          <td className={`py-2.5 px-2 text-center bg-emerald-950/10 ${p.isLowSampleReception ? 'text-slate-500' : 'font-bold text-emerald-300'}`}>
+                            {p.receptionRate.toFixed(0)}%<span className="text-[9px] block text-slate-500">受{p.totalReceptions}{p.isLowSampleReception && p.totalReceptions > 0 ? ' 参考値' : ''}</span>
+                          </td>
+                          <td className={`py-2.5 px-2 text-center bg-emerald-950/10 ${p.isLowSampleReception ? 'text-slate-500' : 'text-slate-300'}`}>
+                            {p.receptionErrorRate.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.receptionErr}/{p.totalReceptions}</span>
+                          </td>
+                          <td className="py-2.5 px-2 text-center text-indigo-300 font-bold">{p.blockPoints}</td>
+                          <td className="py-2.5 px-2 text-center text-slate-300">{p.blockTouches}</td>
+                          <td className="py-2.5 px-2 text-center text-cyan-300">{p.digs}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1729,7 +2667,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               )}
             </div>
 
-            <div className="bg-gradient-to-br from-[#1E293B] to-blue-950/35 p-6 rounded-3xl border border-white/10 shadow-xl relative overflow-hidden">
+            {/* 5. Priority Challenge & Loss Reason Ranking */}
+            <div className="bg-gradient-to-br from-[#1E293B] to-blue-950/35 p-6 rounded-3xl border border-white/10 shadow-xl relative overflow-hidden space-y-4">
               <div className="absolute top-0 right-0 p-4 opacity-5">
                 <Sparkles className="w-24 h-24 text-blue-400" />
               </div>
@@ -1738,9 +2677,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                 <div className="flex items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-blue-500/10 text-blue-400 text-xs font-bold flex items-center gap-1 border border-blue-500/20 uppercase tracking-widest">
                     <Flame className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
-                    次戦への自動提案 ({selectedSetFilter === 'all' ? '試合全体' : `第 ${selectedSetFilter + 1} セット`})
+                    失点内訳による最優先課題 ({selectedSetFilter === 'all' ? '試合全体' : `第 ${selectedSetFilter + 1} セット`})
                   </span>
-                  <span className="text-xs text-slate-400 font-mono">STAFF ANALYTICS ALGORITHM</span>
                 </div>
 
                 <h3 id="priority-challenge-title" className="text-xl font-black text-slate-100 tracking-tight leading-snug mt-1">
@@ -1751,6 +2689,35 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                   {priorityReason}
                 </p>
               </div>
+
+              {advanced.lossReasonRanking.length > 0 && (
+                <div className="bg-[#0F172A] border border-white/5 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                    <span>失点理由ランキング</span>
+                    <span className="font-mono text-slate-400">全失点 {advanced.totalLosses}点</span>
+                  </div>
+                  <div className="space-y-2">
+                    {advanced.lossReasonRanking.map((item, idx) => (
+                      <div key={item.reason} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className={idx === 0 ? 'font-black text-blue-300' : 'text-slate-300'}>
+                            {idx + 1}. {item.reason}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-300">
+                            {item.count}本 / {item.rate.toFixed(0)}%（{item.count}/{item.totalLosses}点）
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                          <div
+                            className={idx === 0 ? 'h-full bg-blue-500' : 'h-full bg-slate-500'}
+                            style={{ width: `${Math.min(100, item.rate)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-4">
@@ -1971,6 +2938,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
         const [liveFlowStep, setLiveFlowStep] = useState(1);
         const [currentServeEval, setCurrentServeEval] = useState(null);
+        const [currentServePlayer, setCurrentServePlayer] = useState(null);
         const [currentReceptionEval, setCurrentReceptionEval] = useState(null);
         const [currentReceptionPlayer, setCurrentReceptionPlayer] = useState(null);
         const [selectedFlowReceptionPlayer, setSelectedFlowReceptionPlayer] = useState(null);
@@ -2099,14 +3067,24 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
           let pNum = selectedPlayerForRally?.number;
           let pName = selectedPlayerForRally?.name;
+          let servePNum;
+          let servePName;
 
           const isServeEvent = reason === 'サーブエース' || reason === 'サーブミス' || evaluation !== undefined;
-          if (!pNum && isServeEvent) {
-            const serverInfo = getPlayerAtPhysicalPos(1);
-            pNum = serverInfo.player.number;
-            pName = serverInfo.player.name;
+          if (prevServer === 'own' && isServeEvent) {
+            if (pNum) {
+              servePNum = pNum;
+              servePName = pName;
+            } else {
+              const serverInfo = getPlayerAtPhysicalPos(1);
+              pNum = serverInfo.player.number;
+              pName = serverInfo.player.name;
+              servePNum = pNum;
+              servePName = pName;
+            }
           }
 
+          const normalizedRot = normalizeRotation(prevRotation) || 1;
           const newLog = {
             id: `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             setIndex: currentSetIndex,
@@ -2116,9 +3094,11 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             ownScoreAfter: nextOwn,
             oppScoreAfter: nextOpp,
             serverBefore: prevServer,
-            rotationBefore: prevRotation,
+            rotationBefore: normalizedRot,
             reason,
             serveEvaluation: evaluation,
+            servePlayerNumber: servePNum || undefined,
+            servePlayerName: servePName || undefined,
             playerNumber: pNum || undefined,
             playerName: pName || undefined,
             oppSpikePosition: reason === '被スパイク' ? oppSpikePosition || undefined : undefined,
@@ -2138,10 +3118,46 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           setOppSpikePlayerNumber('');
           setLiveFlowStep(1);
           setCurrentServeEval(null);
+          setCurrentServePlayer(null);
           setCurrentReceptionEval(null);
           setCurrentReceptionPlayer(null);
           setSelectedFlowReceptionPlayer(null);
           setSelectedFlowSpikePlayer(null);
+        };
+
+        const handleRecordQuickDefense = (reason) => {
+          if (!selectedPlayerForRally) {
+            setLossPlayerRequiredError(reason);
+            return;
+          }
+          const normalizedRot = normalizeRotation(currentRotation) || 1;
+          const newLog = {
+            id: `log_def_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+            setIndex: currentSetIndex,
+            action: 'point',
+            isNonScoringEvent: true,
+            ownScoreBefore: ownScore,
+            oppScoreBefore: oppScore,
+            ownScoreAfter: ownScore,
+            oppScoreAfter: oppScore,
+            serverBefore: servePossession,
+            rotationBefore: normalizedRot,
+            reason,
+            playerNumber: selectedPlayerForRally.number,
+            playerName: selectedPlayerForRally.name,
+            timestamp: Date.now(),
+          };
+          setRallyLogs((prev) => [...prev, newLog]);
+          setSpikeAttemptToast(`🛡️ #${selectedPlayerForRally.number} ${selectedPlayerForRally.name} の${reason}を記録しました`);
+          setTimeout(() => setSpikeAttemptToast(null), 2500);
+          setShowReasonModal(false);
+          setPendingAction(null);
+          setSelectedPlayerForRally(null);
+          setShowSpikePlayerError(false);
+          setLossPlayerRequiredError(null);
+          setSelectedReasonForLoss(null);
+          setOppSpikePosition(null);
+          setOppSpikePlayerNumber('');
         };
 
         const handleServeEvalStep1 = (value) => {
@@ -2149,14 +3165,18 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             handleReasonSelectedWithEfficacy('サーブエース', 'S', 'point');
             setLiveFlowStep(1);
             setCurrentServeEval(null);
+            setCurrentServePlayer(null);
             setSelectedFlowSpikePlayer(null);
           } else if (value === 'D') {
             handleReasonSelectedWithEfficacy('サーブミス', 'D', 'loss');
             setLiveFlowStep(1);
             setCurrentServeEval(null);
+            setCurrentServePlayer(null);
             setSelectedFlowSpikePlayer(null);
           } else {
+            const serverInfo = getPlayerAtPhysicalPos(1);
             setCurrentServeEval(value);
+            setCurrentServePlayer(serverInfo?.player ? { number: serverInfo.player.number, name: serverInfo.player.name } : null);
             setLiveFlowStep(2);
             setSelectedFlowSpikePlayer(null);
           }
@@ -2180,19 +3200,24 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
         };
 
         const handleSpikeFlowFinish = (action, player, spikeOutcome = '得点') => {
+          const serveInfo = currentServePlayer || (servePossession === 'own' ? getPlayerAtPhysicalPos(1)?.player : null);
+          const normalizedRot = normalizeRotation(currentRotation) || 1;
           if (action === 'continue') {
             const newLog = {
               id: `log_touch_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
               setIndex: currentSetIndex,
               action: 'point',
+              isNonScoringEvent: true,
               ownScoreBefore: ownScore,
               oppScoreBefore: oppScore,
               ownScoreAfter: ownScore,
               oppScoreAfter: oppScore,
               serverBefore: servePossession,
-              rotationBefore: currentRotation,
+              rotationBefore: normalizedRot,
               reason: 'スパイク打数加算(ラリー継続)',
               serveEvaluation: currentServeEval || undefined,
+              servePlayerNumber: serveInfo?.number || undefined,
+              servePlayerName: serveInfo?.name || undefined,
               receptionEvaluation: currentReceptionEval || undefined,
               receptionPlayerNumber: currentReceptionPlayer?.number || undefined,
               receptionPlayerName: currentReceptionPlayer?.name || undefined,
@@ -2212,7 +3237,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           const prevOwn = ownScore;
           const prevOpp = oppScore;
           const prevServer = servePossession;
-          const prevRotation = currentRotation;
+          const prevRotation = normalizeRotation(currentRotation) || 1;
 
           let nextOwn = ownScore;
           let nextOpp = oppScore;
@@ -2241,6 +3266,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               ? '被ブロック'
               : 'スパイクミス';
 
+          const finalServeInfo = prevServer === 'own' ? (currentServePlayer || getPlayerAtPhysicalPos(1)?.player) : null;
+
           const newLog = {
             id: `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             setIndex: currentSetIndex,
@@ -2253,6 +3280,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             rotationBefore: prevRotation,
             reason: logReason,
             serveEvaluation: currentServeEval || undefined,
+            servePlayerNumber: finalServeInfo?.number || undefined,
+            servePlayerName: finalServeInfo?.name || undefined,
             receptionEvaluation: currentReceptionEval || undefined,
             receptionPlayerNumber: currentReceptionPlayer?.number || undefined,
             receptionPlayerName: currentReceptionPlayer?.name || undefined,
@@ -2268,6 +3297,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
           setLiveFlowStep(1);
           setCurrentServeEval(null);
+          setCurrentServePlayer(null);
           setCurrentReceptionEval(null);
           setCurrentReceptionPlayer(null);
           setSelectedFlowReceptionPlayer(null);
@@ -2278,7 +3308,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           const prevOwn = ownScore;
           const prevOpp = oppScore;
           const prevServer = servePossession;
-          const prevRotation = currentRotation;
+          const prevRotation = normalizeRotation(currentRotation) || 1;
 
           let nextOwn = ownScore;
           let nextOpp = oppScore;
@@ -2329,7 +3359,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           const prevOwn = ownScore;
           const prevOpp = oppScore;
           const prevServer = servePossession;
-          const prevRotation = currentRotation;
+          const prevRotation = normalizeRotation(currentRotation) || 1;
 
           let nextOwn = ownScore;
           let nextOpp = oppScore;
@@ -2366,6 +3396,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             rotationBefore: prevRotation,
             reason,
             serveEvaluation: evaluation,
+            servePlayerNumber: serverInfo.player.number || undefined,
+            servePlayerName: serverInfo.player.name || undefined,
             playerNumber: serverInfo.player.number || undefined,
             playerName: serverInfo.player.name || undefined,
             timestamp: Date.now(),
@@ -2515,144 +3547,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
         };
 
         const getPlayerStats = (logs = rallyLogs) => {
-          const statsMap = {};
-
-          squad.forEach((p) => {
-            statsMap[p.number] = {
-              number: p.number,
-              name: p.name,
-              position: p.position,
-              serveAce: 0,
-              serveEff: 0,
-              serveCut: 0,
-              serveErr: 0,
-              totalServes: 0,
-              receptionA: 0,
-              receptionB: 0,
-              receptionC: 0,
-              receptionErr: 0,
-              totalReceptions: 0,
-              spikePoints: 0,
-              spikeErrors: 0,
-              spikeBlocked: 0,
-              spikeInPlay: 0,
-              totalSpikes: 0
-            };
-          });
-
-          logs.forEach((log) => {
-            if (log.serverBefore === 'own' && (log.reason === 'サーブエース' || log.reason === 'サーブミス' || log.serveEvaluation)) {
-              const sNum = log.playerNumber;
-              if (sNum) {
-                if (!statsMap[sNum]) {
-                  statsMap[sNum] = {
-                    number: sNum,
-                    name: log.playerName || `選手 ${sNum}`,
-                    position: '',
-                    serveAce: 0, serveEff: 0, serveCut: 0, serveErr: 0, totalServes: 0,
-                    receptionA: 0, receptionB: 0, receptionC: 0, receptionErr: 0, totalReceptions: 0,
-                    spikePoints: 0, spikeErrors: 0, spikeBlocked: 0, spikeInPlay: 0, totalSpikes: 0
-                  };
-                }
-                const p = statsMap[sNum];
-                const isAce = log.reason === 'サーブエース' || log.serveEvaluation === 'S';
-                const isEff = log.serveEvaluation === 'A';
-                const isCut = log.serveEvaluation === 'C';
-                const isErr = log.reason === 'サーブミス' || log.serveEvaluation === 'D';
-                if (isAce || isEff || isCut || isErr) {
-                  p.totalServes += 1;
-                  if (isAce) p.serveAce += 1;
-                  if (isEff) p.serveEff += 1;
-                  if (isCut) p.serveCut += 1;
-                  if (isErr) p.serveErr += 1;
-                }
-              }
-            }
-
-            if (log.receptionEvaluation) {
-              const rNum = log.receptionPlayerNumber || log.playerNumber;
-              if (rNum) {
-                if (!statsMap[rNum]) {
-                  statsMap[rNum] = {
-                    number: rNum,
-                    name: log.receptionPlayerName || log.playerName || `選手 ${rNum}`,
-                    position: '',
-                    serveAce: 0, serveEff: 0, serveCut: 0, serveErr: 0, totalServes: 0,
-                    receptionA: 0, receptionB: 0, receptionC: 0, receptionErr: 0, totalReceptions: 0,
-                    spikePoints: 0, spikeErrors: 0, spikeBlocked: 0, spikeInPlay: 0, totalSpikes: 0
-                  };
-                }
-                const p = statsMap[rNum];
-                p.totalReceptions += 1;
-                if (log.receptionEvaluation === 'A') p.receptionA += 1;
-                if (log.receptionEvaluation === 'B') p.receptionB += 1;
-                if (log.receptionEvaluation === 'C') p.receptionC += 1;
-                if (log.receptionEvaluation === 'ミス') p.receptionErr += 1;
-              }
-            } else if (log.serverBefore === 'opp' && (log.reason === 'サーブレシーブミス' || log.reason === 'レシーブミス') && log.playerNumber) {
-              const rNum = log.playerNumber;
-              if (!statsMap[rNum]) {
-                statsMap[rNum] = {
-                  number: rNum,
-                  name: log.playerName || `選手 ${rNum}`,
-                  position: '',
-                  serveAce: 0, serveEff: 0, serveCut: 0, serveErr: 0, totalServes: 0,
-                  receptionA: 0, receptionB: 0, receptionC: 0, receptionErr: 0, totalReceptions: 0,
-                  spikePoints: 0, spikeErrors: 0, spikeBlocked: 0, spikeInPlay: 0, totalSpikes: 0
-                };
-              }
-              statsMap[rNum].totalReceptions += 1;
-              statsMap[rNum].receptionErr += 1;
-            }
-
-            const spkNum = log.spikePlayerNumber || (log.reason === 'スパイク得点' || log.reason === 'スパイクミス' || log.reason === '被ブロック' ? log.playerNumber : undefined);
-            if (spkNum) {
-              if (!statsMap[spkNum]) {
-                statsMap[spkNum] = {
-                  number: spkNum,
-                  name: log.spikePlayerName || log.playerName || `選手 ${spkNum}`,
-                  position: '',
-                  serveAce: 0, serveEff: 0, serveCut: 0, serveErr: 0, totalServes: 0,
-                  receptionA: 0, receptionB: 0, receptionC: 0, receptionErr: 0, totalReceptions: 0,
-                  spikePoints: 0, spikeErrors: 0, spikeBlocked: 0, spikeInPlay: 0, totalSpikes: 0
-                };
-              }
-              const p = statsMap[spkNum];
-              const isKill = log.spikeResult === '得点' || (log.action === 'point' && log.reason === 'スパイク得点');
-              const isErr = log.spikeResult === 'ミス' || (log.action === 'loss' && log.reason === 'スパイクミス');
-              const isBlk = log.spikeResult === '被ブロック' || (log.action === 'loss' && log.reason === '被ブロック');
-              const isCont = log.spikeResult === '継続';
-
-              if (isKill || isErr || isBlk || isCont) {
-                p.totalSpikes += 1;
-                if (isKill) p.spikePoints += 1;
-                if (isErr) p.spikeErrors += 1;
-                if (isBlk) p.spikeBlocked += 1;
-                if (isCont) p.spikeInPlay += 1;
-              }
-            }
-          });
-
-          return Object.values(statsMap).map((p) => {
-            const serveEfficacy = p.totalServes > 0 ? ((p.serveAce + p.serveEff) / p.totalServes) * 100 : 0;
-            const serveErrorRate = p.totalServes > 0 ? (p.serveErr / p.totalServes) * 100 : 0;
-            const receptionRate = p.totalReceptions > 0 ? ((p.receptionA * 100 + p.receptionB * 50) / (p.totalReceptions * 100)) * 100 : 0;
-            const receptionErrorRate = p.totalReceptions > 0 ? (p.receptionErr / p.totalReceptions) * 100 : 0;
-            const spikeKillRate = p.totalSpikes > 0 ? (p.spikePoints / p.totalSpikes) * 100 : 0;
-            const spikeErrorRate = p.totalSpikes > 0 ? ((p.spikeErrors + p.spikeBlocked) / p.totalSpikes) * 100 : 0;
-            const spikeEffRate = p.totalSpikes > 0 ? ((p.spikePoints - p.spikeErrors) / p.totalSpikes) * 100 : 0;
-
-            return {
-              ...p,
-              serveEfficacy,
-              serveErrorRate,
-              receptionRate,
-              receptionErrorRate,
-              spikeKillRate,
-              spikeErrorRate,
-              spikeEffRate
-            };
-          });
+          return calculateRecordedStats(logs, squad).players;
         };
 
         const handleCourtPositionClick = (physicalPos) => {
@@ -2824,7 +3719,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           setOwnScore(lastLog.ownScoreBefore);
           setOppScore(lastLog.oppScoreBefore);
           setServePossession(lastLog.serverBefore);
-          setCurrentRotation(lastLog.rotationBefore);
+          const restoredRot = normalizeRotation(lastLog.rotationBefore);
+          if (restoredRot) setCurrentRotation(restoredRot);
           setRallyLogs((prev) => prev.slice(0, -1));
         };
 
@@ -2848,6 +3744,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           setCurrentSetIndex((prev) => prev + 1);
           setLiveFlowStep(1);
           setCurrentServeEval(null);
+          setCurrentServePlayer(null);
           setCurrentReceptionEval(null);
           setCurrentReceptionPlayer(null);
           setSelectedFlowReceptionPlayer(null);
@@ -2882,42 +3779,30 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             setSets([]);
             setMatchStatus('live');
             setActiveTab('live');
+            setLiveFlowStep(1);
+            setCurrentServeEval(null);
+            setCurrentServePlayer(null);
+            setCurrentReceptionEval(null);
+            setCurrentReceptionPlayer(null);
+            setSelectedFlowReceptionPlayer(null);
+            setSelectedFlowSpikePlayer(null);
             setLiberoSwaps({});
             localStorage.setItem('v_liberoSwaps_v4', '{}');
           }
         };
 
         const computeTeamStats = (logs) => {
-          const totalRallies = logs.length;
-          const oppServeRallies = logs.filter((log) => log.serverBefore === 'opp');
+          const scoringLogs = logs.filter(isScoringRally);
+          const totalRallies = scoringLogs.length;
+          const oppServeRallies = scoringLogs.filter((log) => log.serverBefore === 'opp');
           const sideoutsWon = oppServeRallies.filter((log) => log.action === 'point').length;
           const sideoutRate = oppServeRallies.length > 0 ? (sideoutsWon / oppServeRallies.length) * 100 : 0;
 
-          const ownServeRallies = logs.filter((log) => log.serverBefore === 'own');
+          const ownServeRallies = scoringLogs.filter((log) => log.serverBefore === 'own');
           const breaksWon = ownServeRallies.filter((log) => log.action === 'point').length;
           const breakRate = ownServeRallies.length > 0 ? (breaksWon / ownServeRallies.length) * 100 : 0;
 
-          const teamReceptions = logs.filter((log) => log.receptionEvaluation || (log.serverBefore === 'opp' && (log.reason === 'サーブレシーブミス' || log.reason === 'レシーブミス')));
-          const recACount = teamReceptions.filter((log) => log.receptionEvaluation === 'A').length;
-          const recBCount = teamReceptions.filter((log) => log.receptionEvaluation === 'B').length;
-          const recCCount = teamReceptions.filter((log) => log.receptionEvaluation === 'C').length;
-          const recErrCount = teamReceptions.filter((log) => log.receptionEvaluation === 'ミス' || log.reason === 'サーブレシーブミス' || log.reason === 'レシーブミス').length;
-          const teamReceptionTotal = teamReceptions.length;
-          const receptionSuccessRate = teamReceptionTotal > 0 ? ((recACount * 100 + recBCount * 50) / (teamReceptionTotal * 100)) * 100 : 0;
-
-          const teamSpikes = logs.filter((log) => log.spikeResult || log.reason === 'スパイク得点' || log.reason === 'スパイクミス' || log.reason === '被ブロック');
-          const spikePointCount = teamSpikes.filter((log) => log.spikeResult === '得点' || (log.action === 'point' && log.reason === 'スパイク得点')).length;
-          const spikeErrorCount = teamSpikes.filter((log) => log.spikeResult === 'ミス' || (log.action === 'loss' && log.reason === 'スパイクミス')).length;
-          const spikeBlockedCount = teamSpikes.filter((log) => log.spikeResult === '被ブロック' || (log.action === 'loss' && log.reason === '被ブロック')).length;
-          const spikeTotalCount = teamSpikes.length;
-          const spikeKillRate = spikeTotalCount > 0 ? (spikePointCount / spikeTotalCount) * 100 : 0;
-
-          const totalOwnServes = ownServeRallies.length;
-          const aceCount = logs.filter((log) => log.serverBefore === 'own' && (log.serveEvaluation === 'S' || log.reason === 'サーブエース')).length;
-          const effCount = logs.filter((log) => log.serverBefore === 'own' && log.serveEvaluation === 'A').length;
-          const cutCount = logs.filter((log) => log.serverBefore === 'own' && log.serveEvaluation === 'C').length;
-          const errCount = logs.filter((log) => log.serverBefore === 'own' && (log.serveEvaluation === 'D' || log.reason === 'サーブミス')).length;
-          const serveEfficacyRate = totalOwnServes > 0 ? ((aceCount + effCount) / totalOwnServes) * 100 : 0;
+          const { team } = calculateRecordedStats(logs, squad);
 
           return {
             totalRallies,
@@ -2927,44 +3812,58 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             ownServeRalliesCount: ownServeRallies.length,
             breaksWon,
             breakRate,
-            teamReceptions,
-            recACount,
-            recBCount,
-            recCCount,
-            recErrCount,
-            teamReceptionTotal,
-            receptionSuccessRate,
-            teamSpikes,
-            spikePointCount,
-            spikeErrorCount,
-            spikeBlockedCount,
-            spikeTotalCount,
-            spikeKillRate,
-            totalOwnServes,
-            aceCount,
-            effCount,
-            cutCount,
-            errCount,
-            serveEfficacyRate,
+            recACount: team.receptionA,
+            recBCount: team.receptionB,
+            recCCount: team.receptionC,
+            recErrCount: team.receptionErr,
+            teamReceptionTotal: team.totalReceptions,
+            receptionSuccessRate: team.receptionSuccessRate,
+            receptionErrorRate: team.receptionErrorRate,
+            spikePointCount: team.spikePoints,
+            spikeErrorCount: team.spikeErrors,
+            spikeBlockedCount: team.spikeBlocked,
+            spikeTotalCount: team.totalSpikes,
+            spikeKillRate: team.spikeKillRate,
+            spikeErrorRate: team.spikeErrorRate,
+            spikeEffRate: team.spikeEffRate,
+            totalOwnServes: team.totalServes,
+            aceCount: team.serveAce,
+            effCount: team.serveEff,
+            cutCount: team.serveCut,
+            errCount: team.serveErr,
+            serveEfficacyRate: team.serveEfficacyRate,
+            serveErrorRate: team.serveErrorRate,
+            blockPoints: team.blockPoints,
+            blockTouches: team.blockTouches,
+            digs: team.digs,
           };
         };
 
         const currentSetLogs = rallyLogs.filter((log) => log.setIndex === currentSetIndex);
         const currentSetStats = computeTeamStats(currentSetLogs);
         const matchTotalStats = computeTeamStats(rallyLogs);
+        const currentSetAnalysis = useMemo(() => calculateAdvancedAnalysis(currentSetLogs, squad, {
+          sets,
+          currentSetIndex,
+          ownScore,
+          oppScore,
+          matchStatus,
+          selectedSetFilter: currentSetIndex,
+        }), [currentSetLogs, squad, sets, currentSetIndex, ownScore, oppScore, matchStatus]);
 
-        const currentSetPlayerStats = getPlayerStats(currentSetLogs).filter((p) => p.totalServes > 0 || p.totalReceptions > 0 || p.totalSpikes > 0);
-        const matchTotalPlayerStats = getPlayerStats(rallyLogs).filter((p) => p.totalServes > 0 || p.totalReceptions > 0 || p.totalSpikes > 0);
+        const currentSetPlayerStats = getPlayerStats(currentSetLogs).filter((p) => p.totalServes > 0 || p.totalReceptions > 0 || p.totalSpikes > 0 || p.blockPoints > 0 || p.blockTouches > 0 || p.digs > 0);
+        const matchTotalPlayerStats = getPlayerStats(rallyLogs).filter((p) => p.totalServes > 0 || p.totalReceptions > 0 || p.totalSpikes > 0 || p.blockPoints > 0 || p.blockTouches > 0 || p.digs > 0);
         const livePlayerStats = benchStatsScope === 'current' ? currentSetPlayerStats : matchTotalPlayerStats;
 
         const getInsightsForLogs = (logs, isCurrentSet) => {
           const insights = [];
-          if (logs.length === 0) return insights;
+          const scoringLogs = logs.filter(isScoringRally);
+          if (scoringLogs.length === 0) return insights;
 
           if (isCurrentSet) {
             let currentLossStreak = 0;
-            for (let i = logs.length - 1; i >= 0; i--) {
-              if (logs[i].action === 'loss') {
+            for (let i = scoringLogs.length - 1; i >= 0; i--) {
+              if (scoringLogs[i].action === 'loss') {
                 currentLossStreak++;
               } else {
                 break;
@@ -2976,7 +3875,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           } else {
             let maxLossStreak = 0;
             let temp = 0;
-            logs.forEach((log) => {
+            scoringLogs.forEach((log) => {
               if (log.action === 'loss') {
                 temp++;
                 if (temp > maxLossStreak) maxLossStreak = temp;
@@ -2989,15 +3888,15 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             }
           }
 
-          const passLosses = logs.filter((l) => l.reason === 'パスミス').length;
+          const passLosses = scoringLogs.filter((l) => l.reason === 'パスミス').length;
           if (passLosses >= 2) {
             insights.push(`⚠️ パスミス（トス・繋ぎのミス）が ${passLosses} 回発生しています。2段トスの精度と声かけの徹底を意識しましょう。`);
           }
 
           const rotLosses = { 1: { won: 0, lost: 0 }, 2: { won: 0, lost: 0 }, 3: { won: 0, lost: 0 }, 4: { won: 0, lost: 0 }, 5: { won: 0, lost: 0 }, 6: { won: 0, lost: 0 } };
-          logs.forEach((log) => {
-            const rot = log.rotationBefore;
-            if (rotLosses[rot]) {
+          scoringLogs.forEach((log) => {
+            const rot = normalizeRotation(log.rotationBefore);
+            if (rot && rotLosses[rot]) {
               if (log.action === 'point') {
                 rotLosses[rot].won++;
               } else {
@@ -3014,21 +3913,23 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             if (total >= minSample) {
               const lossRate = (statsObj.lost / total) * 100;
               if (lossRate > 70) {
-                insights.push(`⚠️ ローテーション[S${rot}]番の失点率が高いです（失点率 ${lossRate.toFixed(0)}%）。守備配置・レセプション要員のフォローを検討してください。`);
+                insights.push(`⚠️ ローテーション[R${rot}]の失点率が高いです（失点率 ${lossRate.toFixed(0)}%、${statsObj.lost}/${total}点）。守備配置・レセプション要員のフォローを検討してください。`);
               }
             }
           });
 
-          const oppServes = logs.filter((l) => l.serverBefore === 'opp');
-          const soRate = oppServes.length > 0 ? (oppServes.filter((l) => l.action === 'point').length / oppServes.length) * 100 : 0;
+          const oppServes = scoringLogs.filter((l) => l.serverBefore === 'opp');
+          const oppWins = oppServes.filter((l) => l.action === 'point').length;
+          const soRate = oppServes.length > 0 ? (oppWins / oppServes.length) * 100 : 0;
           if (oppServes.length >= 4 && soRate < 35) {
-            insights.push(`⚠️ サイドアウト率（${soRate.toFixed(0)}%）が危険水準です。相手サーブに対して一発で切れていません。レセプションからの攻撃ルートを見直しましょう。`);
+            insights.push(`⚠️ サイドアウト率（${soRate.toFixed(0)}%、${oppWins}/${oppServes.length}回）が危険水準です。相手サーブに対して一発で切れていません。レセプションからの攻撃ルートを見直しましょう。`);
           }
 
-          const ownServes = logs.filter((l) => l.serverBefore === 'own');
-          const brkRate = ownServes.length > 0 ? (ownServes.filter((l) => l.action === 'point').length / ownServes.length) * 100 : 0;
+          const ownServes = scoringLogs.filter((l) => l.serverBefore === 'own');
+          const ownWins = ownServes.filter((l) => l.action === 'point').length;
+          const brkRate = ownServes.length > 0 ? (ownWins / ownServes.length) * 100 : 0;
           if (ownServes.length >= 4 && brkRate < 25) {
-            insights.push(`⚠️ ブレイク率（${brkRate.toFixed(0)}%）が低下しています。サーブで相手を崩し、ブロックを揃える意識を持ちましょう。`);
+            insights.push(`⚠️ ブレイク率（${brkRate.toFixed(0)}%、${ownWins}/${ownServes.length}回）が低下しています。サーブで相手を崩し、ブロックを揃える意識を持ちましょう。`);
           }
 
           return insights;
@@ -3057,17 +3958,26 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           csvContent += `記録日時,${new Date().toLocaleString('ja-JP')}\n\n`;
 
           csvContent += `■ チーム全体スタッツ\n`;
-          csvContent += `サイドアウト率(%),ブレイク率(%),サーブ効果率(%),スパイク決定率(%),総ラリー数\n`;
-          csvContent += `"${matchTotalStats.sideoutRate.toFixed(1)}%","${matchTotalStats.breakRate.toFixed(1)}%","${matchTotalStats.serveEfficacyRate.toFixed(1)}%","${matchTotalStats.spikeKillRate.toFixed(1)}%",${matchTotalStats.totalRallies}\n\n`;
+          csvContent += `サイドアウト率(%),ブレイク率(%),サーブ効果率(%),スパイク決定率(%),総ラリー数,サーブエラー率(%),レシーブ失点率(%)\n`;
+          csvContent += `"${matchTotalStats.sideoutRate.toFixed(1)}%","${matchTotalStats.breakRate.toFixed(1)}%","${matchTotalStats.serveEfficacyRate.toFixed(1)}%","${matchTotalStats.spikeKillRate.toFixed(1)}%",${matchTotalStats.totalRallies},"${matchTotalStats.serveErrorRate.toFixed(1)}%","${matchTotalStats.receptionErrorRate.toFixed(1)}%"\n\n`;
 
-          csvContent += `■ 個人別スタッツ集計 (サーブ効果率・ミス率 / スパイク打数・決定率・ミス率 / サーブレシーブ効果率・ミス率)\n`;
-          csvContent += `背番号,選手名,ポジション,サーブ打数,サービスエース,サーブ効果,サーブカット,サーブミス,サーブ効果率(%),サーブミス率(%),スパイク打数,スパイク得点,スパイクミス,被ブロック,スパイク決定率(%),スパイクミス率(%),サーブレシーブ総数,Aカット,Bカット,Cカット,レセプションミス,サーブレシーブ効果率(%),サーブレシーブミス率(%)\n`;
+          csvContent += `■ 個人別スタッツ集計 (サーブ・スパイク・レセプション・守備・貢献度)\n`;
+          csvContent += `背番号,選手名,ポジション,サーブ打数,サービスエース,サーブ効果,サーブカット,サーブミス,サーブ効果率(%),サーブミス率(%),スパイク打数,スパイク得点,スパイクミス,被ブロック,スパイク決定率(%),スパイクミス率(%),サーブレシーブ総数,Aカット,Bカット,Cカット,レセプションミス,サーブレシーブ効果率(%),サーブレシーブミス率(%),ブロック得点,ブロックタッチ,ディグ成功,得点貢献,失点関与,差し引き\n`;
           const playerStats = getPlayerStats();
           playerStats.forEach((p) => {
             csvContent += `"${p.number}","${p.name}","${p.position}",` +
               `${p.totalServes},${p.serveAce},${p.serveEff},${p.serveCut},${p.serveErr},"${p.serveEfficacy.toFixed(1)}%","${p.serveErrorRate.toFixed(1)}%",` +
               `${p.totalSpikes},${p.spikePoints},${p.spikeErrors},${p.spikeBlocked},"${p.spikeKillRate.toFixed(1)}%","${p.spikeErrorRate.toFixed(1)}%",` +
-              `${p.totalReceptions},${p.receptionA},${p.receptionB},${p.receptionC},${p.receptionErr},"${p.receptionRate.toFixed(1)}%","${p.receptionErrorRate.toFixed(1)}%"\n`;
+              `${p.totalReceptions},${p.receptionA},${p.receptionB},${p.receptionC},${p.receptionErr},"${p.receptionRate.toFixed(1)}%","${p.receptionErrorRate.toFixed(1)}%",` +
+              `${p.blockPoints},${p.blockTouches},${p.digs},${p.scoreContribution},${p.lossInvolvement},${p.netContribution}\n`;
+          });
+          csvContent += `\n`;
+
+          const matchAdv = calculateAdvancedAnalysis(rallyLogs, squad, { sets, currentSetIndex, ownScore, oppScore, matchStatus, selectedSetFilter: 'all' });
+          csvContent += `■ ローテーション別分析 (R1〜R6)${matchAdv.excludedNoRotationCount > 0 ? ` ※ローテ未記録除外 ${matchAdv.excludedNoRotationCount}件` : ''}\n`;
+          csvContent += `ローテーション,サイドアウト率(%),SO成功/相手サーブ回,ブレイク率(%),BRK成功/自サーブ回,得点,失点,相手サーブ失点,弱いローテ\n`;
+          matchAdv.rotationStats.forEach((r) => {
+            csvContent += `R${r.rotation},"${r.sideoutRate.toFixed(1)}%","${r.sideoutsWon}/${r.oppServeTotal}","${r.breakRate.toFixed(1)}%","${r.breaksWon}/${r.ownServeTotal}",${r.points},${r.losses},${r.oppServeLosses},"${r.isWeak ? '○' : ''}"\n`;
           });
           csvContent += `\n`;
 
@@ -3116,10 +4026,11 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           }
 
           csvContent += `■ ラリー履歴詳細\n`;
-          csvContent += `セット,自チームスコア,相手スコア,結果,得失点理由,評価した選手,サーブ評価,相手スパイク位置,相手スパイク背番号\n`;
+          csvContent += `セット,ローテーション,自チームスコア,相手スコア,結果,得失点理由,関係選手,サーバー,サーブ評価,レセプション評価,相手スパイク位置,相手スパイク背番号\n`;
           rallyLogs.forEach((log) => {
-            const actionText = log.action === 'point' ? '得点' : '失点';
-            csvContent += `${log.setIndex + 1},${log.ownScoreAfter},${log.oppScoreAfter},"${actionText}","${log.reason || ''}","${log.playerName ? `#${log.playerNumber} ${log.playerName}` : ''}","${log.serveEvaluation || ''}","${log.oppSpikePosition || ''}","${log.oppSpikePlayerNumber || ''}"\n`;
+            const actionText = isNonScoringLog(log) ? '非得点イベント' : (log.action === 'point' ? '得点' : '失点');
+            const rot = normalizeRotation(log.rotationBefore);
+            csvContent += `${log.setIndex + 1},"${rot ? `R${rot}` : '未記録'}",${log.ownScoreAfter},${log.oppScoreAfter},"${actionText}","${log.reason || ''}","${log.playerName ? `#${log.playerNumber} ${log.playerName}` : ''}","${log.servePlayerName ? `#${log.servePlayerNumber} ${log.servePlayerName}` : ''}","${log.serveEvaluation || ''}","${log.receptionEvaluation || ''}","${log.oppSpikePosition || ''}","${log.oppSpikePlayerNumber || ''}"\n`;
           });
 
           const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -3326,6 +4237,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                   setServePossession('own');
                                   setLiveFlowStep(1);
                                   setCurrentServeEval(null);
+                                  setCurrentServePlayer(null);
                                   setCurrentReceptionEval(null);
                                   setCurrentReceptionPlayer(null);
                                   setSelectedFlowReceptionPlayer(null);
@@ -3344,6 +4256,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                   setServePossession('opp');
                                   setLiveFlowStep(1);
                                   setCurrentServeEval(null);
+                                  setCurrentServePlayer(null);
                                   setCurrentReceptionEval(null);
                                   setCurrentReceptionPlayer(null);
                                   setSelectedFlowReceptionPlayer(null);
@@ -4105,9 +5018,23 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 第{currentSetIndex + 1}セット スタッツ (現セット・セット毎リセット)
                               </span>
                               <span className="text-[9px] text-slate-500 font-mono font-bold">
-                                {currentSetLogs.length} ラリー
+                                {currentSetStats.totalRallies} ラリー
                               </span>
                             </div>
+
+                            {(currentSetAnalysis.dataWarnings.hasScoreMismatch || currentSetAnalysis.dataWarnings.missingServeTotalCount > 0 || currentSetAnalysis.dataWarnings.missingReceptionTotalCount > 0) && (
+                              <div className="bg-amber-950/40 border border-amber-500/30 text-amber-200 text-[9px] px-2 py-1 rounded-lg flex flex-wrap gap-x-2 gap-y-0.5 font-mono">
+                                {currentSetAnalysis.dataWarnings.hasScoreMismatch && (
+                                  <span>⚠ スコア{currentSetAnalysis.dataWarnings.scoreExpected}/記録{currentSetAnalysis.dataWarnings.rallyCount}</span>
+                                )}
+                                {currentSetAnalysis.dataWarnings.missingServeTotalCount > 0 && (
+                                  <span>⚠ サーブ未記録{currentSetAnalysis.dataWarnings.missingServeTotalCount}件</span>
+                                )}
+                                {currentSetAnalysis.dataWarnings.missingReceptionTotalCount > 0 && (
+                                  <span>⚠ レセプ未記録{currentSetAnalysis.dataWarnings.missingReceptionTotalCount}件</span>
+                                )}
+                              </div>
+                            )}
 
                             <div className="grid grid-cols-3 gap-2 text-center pt-1">
                               <div className="bg-[#1E293B]/70 p-2 rounded-xl border border-white/5">
@@ -4118,7 +5045,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 <div className="w-full bg-slate-900 h-1 rounded-full mt-1 overflow-hidden">
                                   <div className="bg-emerald-400 h-full transition-all duration-500" style={{ width: `${Math.min(100, currentSetStats.sideoutRate)}%` }}></div>
                                 </div>
-                                <span className="text-[8px] text-slate-500 block mt-0.5">SO確率</span>
+                                <span className="text-[8px] text-slate-400 font-mono block mt-0.5">{currentSetStats.sideoutsWon}/{currentSetStats.oppServeRalliesCount}回</span>
                               </div>
 
                               <div className="bg-[#1E293B]/70 p-2 rounded-xl border border-white/5">
@@ -4129,7 +5056,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 <div className="w-full bg-slate-900 h-1 rounded-full mt-1 overflow-hidden">
                                   <div className="bg-cyan-400 h-full transition-all duration-500" style={{ width: `${Math.min(100, currentSetStats.breakRate)}%` }}></div>
                                 </div>
-                                <span className="text-[8px] text-slate-500 block mt-0.5">BRK確率</span>
+                                <span className="text-[8px] text-slate-400 font-mono block mt-0.5">{currentSetStats.breaksWon}/{currentSetStats.ownServeRalliesCount}回</span>
                               </div>
 
                               <div className="bg-[#1E293B]/70 p-2 rounded-xl border border-white/5">
@@ -4140,10 +5067,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 <div className="w-full bg-slate-900 h-1 rounded-full mt-1 overflow-hidden">
                                   <div className="bg-blue-400 h-full transition-all duration-500" style={{ width: `${Math.max(0, Math.min(100, currentSetStats.serveEfficacyRate))}%` }}></div>
                                 </div>
-                                <div className="text-[7px] text-slate-500 flex justify-between mt-0.5 px-0.5 font-mono">
-                                  <span>S:{currentSetStats.aceCount}</span>
-                                  <span>A:{currentSetStats.effCount}</span>
-                                  <span>C:{currentSetStats.cutCount}</span>
+                                <div className="text-[7px] text-slate-400 flex justify-between mt-0.5 px-0.5 font-mono">
+                                  <span>{currentSetStats.aceCount + currentSetStats.effCount}/{currentSetStats.totalOwnServes}</span>
                                   <span>D:{currentSetStats.errCount}</span>
                                 </div>
                               </div>
@@ -4157,7 +5082,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 試合通算スタッツ (全セット合計)
                               </span>
                               <span className="text-[9px] text-slate-500 font-mono font-bold">
-                                計 {rallyLogs.length} ラリー
+                                計 {matchTotalStats.totalRallies} ラリー
                               </span>
                             </div>
 
@@ -4170,7 +5095,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 <div className="w-full bg-slate-900 h-1 rounded-full mt-1 overflow-hidden">
                                   <div className="bg-emerald-400 h-full transition-all duration-500" style={{ width: `${Math.min(100, matchTotalStats.sideoutRate)}%` }}></div>
                                 </div>
-                                <span className="text-[8px] text-slate-500 block mt-0.5">通算SO</span>
+                                <span className="text-[8px] text-slate-400 font-mono block mt-0.5">{matchTotalStats.sideoutsWon}/{matchTotalStats.oppServeRalliesCount}回</span>
                               </div>
 
                               <div className="bg-[#1E293B]/70 p-2 rounded-xl border border-white/5">
@@ -4181,7 +5106,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 <div className="w-full bg-slate-900 h-1 rounded-full mt-1 overflow-hidden">
                                   <div className="bg-cyan-400 h-full transition-all duration-500" style={{ width: `${Math.min(100, matchTotalStats.breakRate)}%` }}></div>
                                 </div>
-                                <span className="text-[8px] text-slate-500 block mt-0.5">通算BRK</span>
+                                <span className="text-[8px] text-slate-400 font-mono block mt-0.5">{matchTotalStats.breaksWon}/{matchTotalStats.ownServeRalliesCount}回</span>
                               </div>
 
                               <div className="bg-[#1E293B]/70 p-2 rounded-xl border border-white/5">
@@ -4192,10 +5117,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                 <div className="w-full bg-slate-900 h-1 rounded-full mt-1 overflow-hidden">
                                   <div className="bg-blue-400 h-full transition-all duration-500" style={{ width: `${Math.max(0, Math.min(100, matchTotalStats.serveEfficacyRate))}%` }}></div>
                                 </div>
-                                <div className="text-[7px] text-slate-500 flex justify-between mt-0.5 px-0.5 font-mono">
-                                  <span>S:{matchTotalStats.aceCount}</span>
-                                  <span>A:{matchTotalStats.effCount}</span>
-                                  <span>C:{matchTotalStats.cutCount}</span>
+                                <div className="text-[7px] text-slate-400 flex justify-between mt-0.5 px-0.5 font-mono">
+                                  <span>{matchTotalStats.aceCount + matchTotalStats.effCount}/{matchTotalStats.totalOwnServes}</span>
                                   <span>D:{matchTotalStats.errCount}</span>
                                 </div>
                               </div>
@@ -4425,6 +5348,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                         sets={sets}
                         currentSetIndex={currentSetIndex}
                         squadRoster={squad}
+                        ownScore={ownScore}
+                        oppScore={oppScore}
+                        matchStatus={matchStatus}
                         onExportSpreadsheet={handleExportToSpreadsheet}
                         onDownloadPDF={handleDownloadPDF}
                       />
@@ -4536,6 +5462,23 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                           );
                         })}
                       </div>
+                      <div className="flex items-center gap-1.5 pt-1.5 border-t border-white/5">
+                        <span className="text-[9px] text-slate-500 font-bold shrink-0">任意守備記録:</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRecordQuickDefense('ブロックタッチ')}
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-[#1E293B] hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold transition-all cursor-pointer"
+                        >
+                          ブロックタッチ (+1)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRecordQuickDefense('ディグ成功')}
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-[#1E293B] hover:bg-cyan-600/30 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold transition-all cursor-pointer"
+                        >
+                          ディグ成功 (+1)
+                        </button>
+                      </div>
                     </div>
 
                     {selectedReasonForLoss === '被スパイク' ? (
@@ -4604,7 +5547,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                           <>
                             {[
                               { reason: 'スパイク得点', desc: '相手守備を崩したアタック', requiresPlayer: true },
-                              { reason: 'ブロック得点', desc: 'ネット際でのシャットアウト', requiresPlayer: false },
+                              { reason: 'ブロック得点', desc: 'ネット際でのシャットアウト（※選手選択で個人記録）', requiresPlayer: false },
                               { reason: 'サーブエース', desc: 'サーブでの直接得点', requiresPlayer: false },
                               { reason: '相手ミス', desc: '相手のタッチ・アウトラフ', requiresPlayer: false },
                               { reason: 'その他得点', desc: 'チャンスからの得点・押し合い', requiresPlayer: false }
