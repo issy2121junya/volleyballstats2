@@ -119,6 +119,60 @@
           break-inside: avoid;
           page-break-inside: avoid;
         }
+        .print-only-header {
+          margin-bottom: 10px !important;
+          padding-bottom: 8px !important;
+        }
+        #team-stats-summary-section {
+          break-inside: avoid;
+          page-break-inside: avoid;
+          margin-top: 6px !important;
+        }
+        .print-summary-grid {
+          display: grid !important;
+          grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+          gap: 6px !important;
+        }
+        .print-summary-card {
+          padding: 8px 6px !important;
+          min-height: 0 !important;
+          border-radius: 10px !important;
+        }
+        .print-summary-card .summary-label {
+          font-size: 7.5pt !important;
+          line-height: 1.2 !important;
+          padding-right: 18px !important;
+        }
+        .print-summary-card .summary-rate {
+          font-size: 16pt !important;
+          line-height: 1.1 !important;
+        }
+        .print-summary-card .summary-detail {
+          font-size: 6.5pt !important;
+          line-height: 1.25 !important;
+        }
+        .print-summary-card .summary-grade {
+          width: 18px !important;
+          height: 18px !important;
+          font-size: 8pt !important;
+          top: 5px !important;
+          right: 5px !important;
+        }
+        .text-amber-300,
+        .text-amber-200,
+        .text-amber-100\/90 {
+          color: #92400e !important;
+        }
+        .text-emerald-400 {
+          color: #047857 !important;
+        }
+        .text-red-300,
+        .text-red-200 {
+          color: #b91c1c !important;
+        }
+        #practice-suggestions-view > * + * {
+          margin-top: 12px !important;
+        }
       }
 
       .print-only-header {
@@ -1607,40 +1661,133 @@
         const scoreDiff = rallyCount - expectedScoreTotal;
         const hasScoreMismatch = expectedScoreTotal !== rallyCount;
 
+        let ownServeRallyCount = 0;
+        let oppServeRallyCount = 0;
         let missingServePlayerCount = 0;
         let missingServeEvalCount = 0;
+        let missingServeBothCount = 0;
         let missingServeTotalCount = 0;
+        let serveUnknownEvalCount = 0;
         let missingReceptionPlayerCount = 0;
         let missingReceptionEvalCount = 0;
+        let missingReceptionBothCount = 0;
         let missingReceptionTotalCount = 0;
+        let recUnknownEvalCount = 0;
+
+        const validServeEvals = new Set(['S', 'A', 'C', 'D']);
+        const validRecEvals = new Set(['A', 'B', 'C', 'ミス']);
+
+        // Track exact keys matching calculateRecordedStats so we can verify player-table sums against team totals
+        const recCheck = calculateRecordedStats(logs, squadRoster);
+        const playerSumServes = recCheck.players.reduce((acc, p) => acc + p.totalServes, 0);
+        const playerSumReceptions = recCheck.players.reduce((acc, p) => acc + p.totalReceptions, 0);
+        const playerSumSpikes = recCheck.players.reduce((acc, p) => acc + p.totalSpikes, 0);
 
         scoringLogs.forEach((log) => {
           if (log.serverBefore === 'own') {
-            const hasServer = Boolean(normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation || log.reason === 'サーブエース' || log.reason === 'サーブミス' ? log.playerNumber : '')));
+            ownServeRallyCount += 1;
+            const hasServer = Boolean(normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation ? log.playerNumber : '')));
             const hasEval = Boolean(log.serveEvaluation);
+            if (!hasServer && !hasEval) missingServeBothCount += 1;
             if (!hasServer) missingServePlayerCount += 1;
             if (!hasEval) missingServeEvalCount += 1;
-            if (!hasServer || !hasEval) missingServeTotalCount += 1;
+            if (!hasServer || !hasEval) {
+              missingServeTotalCount += 1;
+            } else if (!validServeEvals.has(log.serveEvaluation)) {
+              serveUnknownEvalCount += 1;
+            }
           } else if (log.serverBefore === 'opp') {
+            oppServeRallyCount += 1;
             const hasRecPlayer = Boolean(normalizePlayerKey(log.receptionPlayerNumber));
             const hasRecEval = Boolean(log.receptionEvaluation);
+            if (!hasRecPlayer && !hasRecEval) missingReceptionBothCount += 1;
             if (!hasRecPlayer) missingReceptionPlayerCount += 1;
             if (!hasRecEval) missingReceptionEvalCount += 1;
-            if (!hasRecPlayer || !hasRecEval) missingReceptionTotalCount += 1;
+            if (!hasRecPlayer || !hasRecEval) {
+              missingReceptionTotalCount += 1;
+            } else if (!validRecEvals.has(log.receptionEvaluation)) {
+              recUnknownEvalCount += 1;
+            }
           }
         });
+
+        const buildReconciliationItem = (label, teamDenom, playerSum, rallyTotal, missingCount, unknownEvalCount, missingDetailText) => {
+          const diff = playerSum - teamDenom;
+          const matched = diff === 0;
+          const reasons = [];
+          if (!matched) {
+            reasons.push(`個人表合計(${playerSum})とチーム分母(${teamDenom})に ${diff > 0 ? `+${diff}` : diff}件の差があります`);
+          }
+          if (unknownEvalCount > 0) {
+            reasons.push(`想定外の評価値 ${unknownEvalCount}件`);
+          }
+          if (rallyTotal !== null && teamDenom !== rallyTotal) {
+            reasons.push(`全ラリー${rallyTotal}回のうち未記録${missingCount}件（${missingDetailText}）が分母から除外されています`);
+          }
+          return {
+            label,
+            teamDenom,
+            playerSum,
+            diff,
+            matched,
+            rallyTotal,
+            missingCount,
+            unknownEvalCount,
+            reason: reasons.join('／') || '一致しています',
+          };
+        };
+
+        const denominatorCheck = {
+          serve: buildReconciliationItem(
+            'サーブ',
+            recCheck.team.totalServes,
+            playerSumServes,
+            ownServeRallyCount,
+            missingServeTotalCount,
+            serveUnknownEvalCount,
+            `選手のみ未記録${Math.max(0, missingServePlayerCount - missingServeBothCount)}・評価のみ未記録${Math.max(0, missingServeEvalCount - missingServeBothCount)}・両方未記録${missingServeBothCount}`
+          ),
+          reception: buildReconciliationItem(
+            'レセプション',
+            recCheck.team.totalReceptions,
+            playerSumReceptions,
+            oppServeRallyCount,
+            missingReceptionTotalCount,
+            recUnknownEvalCount,
+            `選手のみ未記録${Math.max(0, missingReceptionPlayerCount - missingReceptionBothCount)}・評価のみ未記録${Math.max(0, missingReceptionEvalCount - missingReceptionBothCount)}・両方未記録${missingReceptionBothCount}`
+          ),
+          spike: buildReconciliationItem(
+            'スパイク',
+            recCheck.team.totalSpikes,
+            playerSumSpikes,
+            null,
+            0,
+            0,
+            ''
+          ),
+        };
+        denominatorCheck.allMatched =
+          denominatorCheck.serve.matched &&
+          denominatorCheck.reception.matched &&
+          denominatorCheck.spike.matched;
 
         const dataWarnings = {
           scoreExpected: expectedScoreTotal,
           rallyCount,
           scoreDiff,
           hasScoreMismatch,
+          ownServeRallyCount,
+          oppServeRallyCount,
           missingServePlayerCount,
           missingServeEvalCount,
+          missingServeBothCount,
           missingServeTotalCount,
+          serveUnknownEvalCount,
           missingReceptionPlayerCount,
           missingReceptionEvalCount,
+          missingReceptionBothCount,
           missingReceptionTotalCount,
+          recUnknownEvalCount,
           excludedNoRotationCount,
         };
 
@@ -1656,6 +1803,7 @@
           serveBreakStreaks,
           lossReasonRanking,
           totalLosses,
+          denominatorCheck,
           dataWarnings,
         };
       };
@@ -1849,9 +1997,10 @@
 試合スタッツ:
 ・サイドアウト率 (SO%): ${formatRate(stats.sideoutRate, stats.sideoutCount, stats.oppServeCount, '回')}
 ・ブレイク率 (BRK%): ${formatRate(stats.breakRate, stats.breakCount, stats.ownServeCount, '回')}
-・サーブエラー率: ${formatRate(stats.serveErrorRate, stats.serveErrCount, stats.serveTotalCount, '本')}
+・サーブエラー率: ${stats.serveTotalCount > 0 ? stats.serveErrorRate.toFixed(0) : '0'}%（${stats.serveErrCount}/${stats.serveTotalCount}本・記録済みのみ、未記録${advanced.dataWarnings.missingServeTotalCount}件）
 ・スパイク決定率: ${formatRate(stats.spikeSuccessRate, stats.spikePointCount, stats.spikeTotalCount, '本')}
-・サーブレシーブ失点率: ${formatRate(stats.receptionErrorRate, stats.receptionErrCount, stats.receptionTotalCount, '本')}
+・レシーブ失点率: ${stats.receptionTotalCount > 0 ? stats.receptionErrorRate.toFixed(0) : '0'}%（${stats.receptionErrCount}/${stats.receptionTotalCount}本・記録済みのみ、未記録${advanced.dataWarnings.missingReceptionTotalCount}件）
+・個人表合計とチーム分母の一致: ${advanced.denominatorCheck.allMatched ? '一致' : '不一致あり'}（サーブ ${advanced.denominatorCheck.serve.playerSum}/${advanced.denominatorCheck.serve.teamDenom}・レセプ ${advanced.denominatorCheck.reception.playerSum}/${advanced.denominatorCheck.reception.teamDenom}・スパイク ${advanced.denominatorCheck.spike.playerSum}/${advanced.denominatorCheck.spike.teamDenom}）
 
 ■ ローテーション別分析${advanced.excludedNoRotationCount > 0 ? `（ローテ未記録除外: ${advanced.excludedNoRotationCount}件）` : ''}:
 ${rotLines}
@@ -2000,52 +2149,142 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div id="team-stats-summary-section" className="space-y-2 page-break-inside-avoid">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-2">
                   <BarChart2 className="w-4 h-4 text-blue-400" />
                   <span>チーム全体スタッツサマリー ({selectedSetFilter === 'all' ? '試合通算' : `第 ${selectedSetFilter + 1} セット`})</span>
                 </h3>
-                <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold flex items-center gap-1 no-print">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                   リアルタイム更新中
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 print-summary-grid gap-3 items-stretch">
                 {[
-                  { label: 'サイドアウト率', value: stats.sideoutRate, countLabel: `${stats.sideoutCount}/${stats.oppServeCount}回`, sub: '相手サーブ時の得点率', type: 'so', suffix: '%' },
-                  { label: 'ブレイク率', value: stats.breakRate, countLabel: `${stats.breakCount}/${stats.ownServeCount}回`, sub: '自サーブ連続得点率', type: 'brk', suffix: '%' },
-                  { label: 'サーブエラー率', value: stats.serveErrorRate, countLabel: `${stats.serveErrCount}/${stats.serveTotalCount}本`, sub: '評価記録サーブのD率', type: 'err', suffix: '%' },
-                  { label: 'スパイク決定率', value: stats.spikeSuccessRate, countLabel: `${stats.spikePointCount}/${stats.spikeTotalCount}本`, sub: '個人表と同条件の打数基準', type: 'spk', suffix: '%' },
-                  { label: 'レシーブ失点率', value: stats.receptionErrorRate, countLabel: `${stats.receptionErrCount}/${stats.receptionTotalCount}本`, sub: '評価記録受数のミス率', type: 'err', suffix: '%' }
+                  {
+                    label: 'サイドアウト率',
+                    value: stats.sideoutRate,
+                    countLine: `${stats.sideoutCount}/${stats.oppServeCount}回`,
+                    scopeLine: '相手サーブ全ラリー基準',
+                    unrecordedLine: null,
+                    type: 'so',
+                    suffix: '%',
+                  },
+                  {
+                    label: 'ブレイク率',
+                    value: stats.breakRate,
+                    countLine: `${stats.breakCount}/${stats.ownServeCount}回`,
+                    scopeLine: '自サーブ全ラリー基準',
+                    unrecordedLine: null,
+                    type: 'brk',
+                    suffix: '%',
+                  },
+                  {
+                    label: 'サーブエラー率',
+                    value: stats.serveErrorRate,
+                    countLine: `${stats.serveErrCount}/${stats.serveTotalCount}本`,
+                    scopeLine: '記録済みのみ',
+                    unrecordedLine: `未記録 ${dataWarnings.missingServeTotalCount}件（全${dataWarnings.ownServeRallyCount}回中）`,
+                    type: 'err',
+                    suffix: '%',
+                  },
+                  {
+                    label: 'スパイク決定率',
+                    value: stats.spikeSuccessRate,
+                    countLine: `${stats.spikePointCount}/${stats.spikeTotalCount}本`,
+                    scopeLine: '打数記録分のみ',
+                    unrecordedLine: '個人表と同条件',
+                    type: 'spk',
+                    suffix: '%',
+                  },
+                  {
+                    label: 'レシーブ失点率',
+                    value: stats.receptionErrorRate,
+                    countLine: `${stats.receptionErrCount}/${stats.receptionTotalCount}本`,
+                    scopeLine: '記録済みのみ',
+                    unrecordedLine: `未記録 ${dataWarnings.missingReceptionTotalCount}件（全${dataWarnings.oppServeRallyCount}回中）`,
+                    type: 'err',
+                    suffix: '%',
+                  }
                 ].map((item) => {
                   const grade = getGrade(item.value, item.type);
+                  const isRecordedRate = item.scopeLine === '記録済みのみ';
                   return (
-                    <div key={item.label} className="bg-[#1E293B] border border-white/5 p-4 rounded-2xl flex flex-col justify-between relative overflow-hidden shadow-lg">
+                    <div
+                      key={item.label}
+                      className={`print-summary-card bg-[#1E293B] border p-4 rounded-2xl flex flex-col justify-between relative overflow-hidden shadow-lg h-full min-h-[140px] ${
+                        isRecordedRate ? 'border-amber-500/25' : 'border-white/10'
+                      }`}
+                    >
                       <div className="space-y-1">
-                        <span className="text-xs font-bold text-slate-400 block uppercase tracking-wider">{item.label}</span>
-                        <span className="text-3xl font-black font-mono text-white flex items-baseline">
+                        <span className="summary-label text-xs font-bold text-slate-200 block tracking-wider pr-8 leading-snug">{item.label}</span>
+                        <span className="summary-rate text-3xl font-black font-mono text-white flex items-baseline">
                           {item.value.toFixed(0)}
                           <span className="text-sm font-normal text-slate-400 ml-0.5">{item.suffix}</span>
                         </span>
-                        <span className="text-[11px] font-mono text-slate-300 block">（{item.countLabel}）</span>
-                        <span className="text-[10px] text-slate-500 block leading-tight">{item.sub}</span>
+                        <div className="summary-detail text-[11px] font-mono text-slate-100 font-bold leading-tight">
+                          （{item.countLine}{isRecordedRate ? '・記録済みのみ' : ''}）
+                        </div>
+                        {item.unrecordedLine ? (
+                          <div className={`summary-detail text-[10px] font-bold leading-tight ${isRecordedRate ? 'text-amber-300' : 'text-slate-300'}`}>
+                            {item.unrecordedLine}
+                          </div>
+                        ) : (
+                          <div className="summary-detail text-[10px] text-slate-300 leading-tight">{item.scopeLine}</div>
+                        )}
                       </div>
-                      <div className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-full border flex items-center justify-center font-black text-sm font-mono ${grade.bg}`}>
+                      <div className={`summary-grade absolute top-2.5 right-2.5 w-7 h-7 rounded-full border flex items-center justify-center font-black text-sm font-mono ${grade.bg}`}>
                         {grade.label}
                       </div>
                     </div>
                   );
                 })}
               </div>
+
+              {/* Denominator & Player-Table Sum Reconciliation */}
+              <div className={`rounded-xl px-3.5 py-2 border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                advanced.denominatorCheck.allMatched
+                  ? 'bg-[#0F172A]/80 border-emerald-500/25 text-slate-200'
+                  : 'bg-red-950/30 border-red-500/40 text-red-200'
+              }`}>
+                <div className="font-bold flex items-center gap-1.5">
+                  <span className={advanced.denominatorCheck.allMatched ? 'text-emerald-400' : 'text-red-400'}>
+                    {advanced.denominatorCheck.allMatched ? '✓' : '⚠'}
+                  </span>
+                  <span>
+                    {advanced.denominatorCheck.allMatched
+                      ? '個人表の合計とチーム全体の分母は一致しています'
+                      : '個人表の合計とチーム全体の分母が一致していません'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px]">
+                  <span className={advanced.denominatorCheck.serve.matched ? 'text-slate-300' : 'text-red-300 font-bold'}>
+                    サーブ: 個人{advanced.denominatorCheck.serve.playerSum}/チーム{advanced.denominatorCheck.serve.teamDenom}本（未記録{dataWarnings.missingServeTotalCount}件）
+                  </span>
+                  <span className={advanced.denominatorCheck.reception.matched ? 'text-slate-300' : 'text-red-300 font-bold'}>
+                    レセプ: 個人{advanced.denominatorCheck.reception.playerSum}/チーム{advanced.denominatorCheck.reception.teamDenom}本（未記録{dataWarnings.missingReceptionTotalCount}件）
+                  </span>
+                  <span className={advanced.denominatorCheck.spike.matched ? 'text-slate-300' : 'text-red-300 font-bold'}>
+                    スパイク: 個人{advanced.denominatorCheck.spike.playerSum}/チーム{advanced.denominatorCheck.spike.teamDenom}本
+                  </span>
+                </div>
+                {!advanced.denominatorCheck.allMatched && (
+                  <div className="w-full text-[10px] text-red-200 space-y-0.5 pt-1 border-t border-red-500/20">
+                    {!advanced.denominatorCheck.serve.matched && <div>・サーブ: {advanced.denominatorCheck.serve.reason}</div>}
+                    {!advanced.denominatorCheck.reception.matched && <div>・レセプション: {advanced.denominatorCheck.reception.reason}</div>}
+                    {!advanced.denominatorCheck.spike.matched && <div>・スパイク: {advanced.denominatorCheck.spike.reason}</div>}
+                  </div>
+                )}
+              </div>
             </div>
 
             {hasAnyDataWarning && (
-              <div className="bg-amber-950/30 border border-amber-500/30 rounded-2xl p-4 space-y-2 shadow-lg">
+              <div className="bg-amber-950/30 border border-amber-500/30 rounded-2xl p-4 space-y-2 shadow-lg page-break-inside-avoid">
                 <div className="flex items-center gap-2 text-amber-300 font-black text-xs">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>データ不足・記録漏れの確認</span>
+                  <span>データ不足・記録漏れの確認（記録済みのみを分母にしている理由）</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-amber-100/90">
                   {dataWarnings.hasScoreMismatch && (
@@ -2055,12 +2294,17 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                   )}
                   {dataWarnings.missingServeTotalCount > 0 && (
                     <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
-                      自チームサーブのラリーのうち、選手またはサーブ評価が未記録のデータが <span className="font-mono font-bold text-amber-300">{dataWarnings.missingServeTotalCount}件</span> あります（選手未記録 {dataWarnings.missingServePlayerCount}件／評価未記録 {dataWarnings.missingServeEvalCount}件）。
+                      サーブエラー率 <span className="font-mono font-bold text-white">{stats.serveErrorRate.toFixed(0)}%（{stats.serveErrCount}/{stats.serveTotalCount}本・記録済みのみ、未記録{dataWarnings.missingServeTotalCount}件）</span>。自チームサーブ全 <span className="font-mono font-bold text-amber-300">{dataWarnings.ownServeRallyCount}回</span> のうち、選手またはサーブ評価が未記録の <span className="font-mono font-bold text-amber-300">{dataWarnings.missingServeTotalCount}件</span>（選手未記録 {dataWarnings.missingServePlayerCount}件／評価未記録 {dataWarnings.missingServeEvalCount}件）を分母から除外しています。
                     </div>
                   )}
                   {dataWarnings.missingReceptionTotalCount > 0 && (
                     <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
-                      相手サーブのラリーのうち、レセプション選手または評価が未記録のデータが <span className="font-mono font-bold text-amber-300">{dataWarnings.missingReceptionTotalCount}件</span> あります（選手未記録 {dataWarnings.missingReceptionPlayerCount}件／評価未記録 {dataWarnings.missingReceptionEvalCount}件）。
+                      レシーブ失点率 <span className="font-mono font-bold text-white">{stats.receptionErrorRate.toFixed(0)}%（{stats.receptionErrCount}/{stats.receptionTotalCount}本・記録済みのみ、未記録{dataWarnings.missingReceptionTotalCount}件）</span>。相手サーブ全 <span className="font-mono font-bold text-amber-300">{dataWarnings.oppServeRallyCount}回</span> のうち、選手またはレセプション評価が未記録の <span className="font-mono font-bold text-amber-300">{dataWarnings.missingReceptionTotalCount}件</span>（選手未記録 {dataWarnings.missingReceptionPlayerCount}件／評価未記録 {dataWarnings.missingReceptionEvalCount}件）を分母から除外しています。
+                    </div>
+                  )}
+                  {(dataWarnings.serveUnknownEvalCount > 0 || dataWarnings.recUnknownEvalCount > 0) && (
+                    <div className="bg-[#0F172A]/70 border border-amber-500/20 rounded-xl px-3 py-2">
+                      想定外の評価値が含まれています（サーブ {dataWarnings.serveUnknownEvalCount}件／レセプション {dataWarnings.recUnknownEvalCount}件）。
                     </div>
                   )}
                   {dataWarnings.excludedNoRotationCount > 0 && (
@@ -3957,9 +4201,10 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           csvContent += `現在スコア,自チーム ${ownScore} - ${oppScore} ${opponentName}\n`;
           csvContent += `記録日時,${new Date().toLocaleString('ja-JP')}\n\n`;
 
+          const matchAdv = calculateAdvancedAnalysis(rallyLogs, squad, { sets, currentSetIndex, ownScore, oppScore, matchStatus, selectedSetFilter: 'all' });
           csvContent += `■ チーム全体スタッツ\n`;
-          csvContent += `サイドアウト率(%),ブレイク率(%),サーブ効果率(%),スパイク決定率(%),総ラリー数,サーブエラー率(%),レシーブ失点率(%)\n`;
-          csvContent += `"${matchTotalStats.sideoutRate.toFixed(1)}%","${matchTotalStats.breakRate.toFixed(1)}%","${matchTotalStats.serveEfficacyRate.toFixed(1)}%","${matchTotalStats.spikeKillRate.toFixed(1)}%",${matchTotalStats.totalRallies},"${matchTotalStats.serveErrorRate.toFixed(1)}%","${matchTotalStats.receptionErrorRate.toFixed(1)}%"\n\n`;
+          csvContent += `サイドアウト率(%),ブレイク率(%),サーブ効果率(%),スパイク決定率(%),総ラリー数,サーブエラー率(%,記録済みのみ),サーブ記録済み(本),サーブ未記録(件),レシーブ失点率(%,記録済みのみ),レシーブ記録済み(本),レシーブ未記録(件)\n`;
+          csvContent += `"${matchTotalStats.sideoutRate.toFixed(1)}%","${matchTotalStats.breakRate.toFixed(1)}%","${matchTotalStats.serveEfficacyRate.toFixed(1)}%","${matchTotalStats.spikeKillRate.toFixed(1)}%",${matchTotalStats.totalRallies},"${matchTotalStats.serveErrorRate.toFixed(1)}%",${matchTotalStats.totalOwnServes},${matchAdv.dataWarnings.missingServeTotalCount},"${matchTotalStats.receptionErrorRate.toFixed(1)}%",${matchTotalStats.teamReceptionTotal},${matchAdv.dataWarnings.missingReceptionTotalCount}\n\n`;
 
           csvContent += `■ 個人別スタッツ集計 (サーブ・スパイク・レセプション・守備・貢献度)\n`;
           csvContent += `背番号,選手名,ポジション,サーブ打数,サービスエース,サーブ効果,サーブカット,サーブミス,サーブ効果率(%),サーブミス率(%),スパイク打数,スパイク得点,スパイクミス,被ブロック,スパイク決定率(%),スパイクミス率(%),サーブレシーブ総数,Aカット,Bカット,Cカット,レセプションミス,サーブレシーブ効果率(%),サーブレシーブミス率(%),ブロック得点,ブロックタッチ,ディグ成功,得点貢献,失点関与,差し引き\n`;
@@ -3973,7 +4218,6 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           });
           csvContent += `\n`;
 
-          const matchAdv = calculateAdvancedAnalysis(rallyLogs, squad, { sets, currentSetIndex, ownScore, oppScore, matchStatus, selectedSetFilter: 'all' });
           csvContent += `■ ローテーション別分析 (R1〜R6)${matchAdv.excludedNoRotationCount > 0 ? ` ※ローテ未記録除外 ${matchAdv.excludedNoRotationCount}件` : ''}\n`;
           csvContent += `ローテーション,サイドアウト率(%),SO成功/相手サーブ回,ブレイク率(%),BRK成功/自サーブ回,得点,失点,相手サーブ失点,弱いローテ\n`;
           matchAdv.rotationStats.forEach((r) => {
