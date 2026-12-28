@@ -3042,7 +3042,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                             type="text"
                             value={editDraft.libero}
                             onChange={(e) => setEditDraft((d) => ({ ...d, libero: e.target.value }))}
-                            placeholder="例：#8 かおり"
+                            placeholder="例：#4 ゆりか"
                             className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
                           />
                         </label>
@@ -3052,7 +3052,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                             type="text"
                             value={editDraft.substitutes}
                             onChange={(e) => setEditDraft((d) => ({ ...d, substitutes: e.target.value }))}
-                            placeholder="例：#14 しおり、#15 ももえ"
+                            placeholder="例：#14 しおり、#16 さら"
                             className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
                           />
                         </label>
@@ -3062,7 +3062,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                             type="text"
                             value={editDraft.starters}
                             onChange={(e) => setEditDraft((d) => ({ ...d, starters: e.target.value }))}
-                            placeholder="例：P1さくら / P2ソフィア / P3ゆめ / P4ゆりか / P5らん / P6さわ"
+                            placeholder="例：S1工藤さくら / S2ソフィア / S3ゆめ / S4らん / S5さわ / S6ももえ"
                             className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
                           />
                         </label>
@@ -4262,32 +4262,43 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
       const DEFAULT_SQUAD = [
         { id: '1', number: '1', name: 'ソフィア', position: 'ミドル' },
         { id: '2', number: '2', name: 'ななみ', position: 'レフト' },
-        { id: '3', number: '3', name: 'さくら', position: 'レフト' },
-        { id: '4', number: '4', name: 'ゆりか', position: 'レフト' },
-        { id: '5', number: '5', name: 'らん', position: 'ミドル' },
+        { id: '3', number: '3', name: '工藤さくら', position: 'レフト' },
+        { id: '4', number: '4', name: 'ゆりか', position: 'リベロ' },
+        { id: '5', number: '5', name: 'らん', position: 'レフト' },
         { id: '6', number: '6', name: 'まき', position: 'セッター' },
         { id: '7', number: '7', name: 'さや', position: 'ライト' },
-        { id: '8', number: '8', name: 'かおり', position: 'リベロ' },
+        { id: '8', number: '8', name: 'かおり', position: 'レシーバー' },
         { id: '9', number: '9', name: 'はるか', position: 'レフト' },
-        { id: '10', number: '10', name: 'まなみ', position: 'リベロ' },
+        { id: '10', number: '10', name: 'まなみ', position: 'レシーバー' },
         { id: '11', number: '11', name: 'ゆめ', position: 'セッター' },
         { id: '12', number: '12', name: 'ちか', position: 'レフト' },
-        { id: '13', number: '13', name: 'さわ', position: 'ライト' },
+        { id: '13', number: '13', name: 'さわ', position: 'ミドル' },
         { id: '14', number: '14', name: 'しおり', position: 'ライト' },
         { id: '15', number: '15', name: 'ももえ', position: 'ライト' },
+        { id: '16', number: '16', name: 'さら', position: 'セッター' },
+        { id: '17', number: '17', name: 'ほのは', position: 'レシーバー' },
+        { id: '18', number: '18', name: 'まなみ', position: 'ライト' },
+        { id: '19', number: '19', name: 'まかな', position: 'ライト' },
+        { id: '20', number: '20', name: 'ゆき', position: 'レシーバー' },
+        { id: '21', number: '21', name: 'りる', position: 'ライト' },
+        { id: '22', number: '22', name: 'みき', position: 'レフト' },
+        { id: '23', number: '23', name: '福さわ', position: 'レフト' },
+        { id: '24', number: '24', name: 'さな', position: 'レシーバー' },
+        { id: '25', number: '25', name: '杉さくら', position: 'ライト' },
+        { id: '26', number: '26', name: 'あやか', position: 'リベロ' },
       ];
 
       const DEFAULT_LINEUP = {
-        1: { position: 'レフト', number: '3', name: 'さくら' },
+        1: { position: 'レフト', number: '3', name: '工藤さくら' },
         2: { position: 'ミドル', number: '1', name: 'ソフィア' },
         3: { position: 'セッター', number: '11', name: 'ゆめ' },
-        4: { position: 'レフト', number: '4', name: 'ゆりか' },
-        5: { position: 'ミドル', number: '5', name: 'らん' },
-        6: { position: 'ライト', number: '13', name: 'さわ' },
+        4: { position: 'レフト', number: '5', name: 'らん' },
+        5: { position: 'ミドル', number: '13', name: 'さわ' },
+        6: { position: 'ライト', number: '15', name: 'ももえ' },
       };
 
       const DEFAULT_LIBERO_AUTO_TARGETS = {
-        6: '8',
+        6: '4',
       };
 
       // --- Main App Component ---
@@ -4384,12 +4395,12 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
         const [libero1Id, setLibero1Id] = useState(() => {
           const v = localStorage.getItem('v_libero1Id_v4');
-          if (!v || v === '6' || v === '12') return '8';
+          if (!v || v === '6' || v === '12') return '4';
           return v;
         });
         const [libero2Id, setLibero2Id] = useState(() => {
           const v = localStorage.getItem('v_libero2Id_v4');
-          if (!v || v === '6' || v === '12') return '10';
+          if (v === null || v === '6' || v === '12') return '';
           return v;
         });
         const [liberoSwaps, setLiberoSwaps] = useState(() => {
@@ -5339,6 +5350,23 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           setMatchStatus('finished');
           setActiveTab('analysis');
           setShowFinishMatchConfirmModal(false);
+        };
+
+        const handleApplyDefaultTeamConfig = () => {
+          if (window.confirm('登録メンバー（26名）・基本ローテ（S1〜S6）・リベロ設定（#15ももえ⇔#4ゆりか）を最新の基本設定に更新しますか？\n※試合のスコアやラリー記録は削除されません。')) {
+            setSquad(DEFAULT_SQUAD.map((p) => ({ ...p })));
+            setLineup(Object.fromEntries(Object.entries(DEFAULT_LINEUP).map(([k, v]) => [k, { ...v }])));
+            setLibero1Id('4');
+            setLibero2Id('');
+            setLiberoAutoTargets({ ...DEFAULT_LIBERO_AUTO_TARGETS });
+            setLiberoSwaps({});
+            localStorage.setItem('v_squad_v3', JSON.stringify(DEFAULT_SQUAD));
+            localStorage.setItem('v_lineup_v4', JSON.stringify(DEFAULT_LINEUP));
+            localStorage.setItem('v_libero1Id_v4', '4');
+            localStorage.setItem('v_libero2Id_v4', '');
+            localStorage.setItem('v_liberoAutoTargets_v4', JSON.stringify(DEFAULT_LIBERO_AUTO_TARGETS));
+            localStorage.setItem('v_liberoSwaps_v4', '{}');
+          }
         };
 
         const handleResetMatch = () => {
@@ -7482,9 +7510,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                         L2 ({squad.find((p) => p.id === libero2Id)?.name || 'リベロ2'}) と交代
                                       </option>
                                     )}
-                                    {squad.filter((p) => p.position === 'リベロ' && p.id !== libero1Id && p.id !== libero2Id).map((p) => (
+                                    {squad.filter((p) => (p.position === 'リベロ' || p.position === 'レシーバー') && p.id !== libero1Id && p.id !== libero2Id).map((p) => (
                                       <option key={p.id} value={p.id}>
-                                        L (#{p.number} {p.name}) と交代
+                                        #{p.number} {p.name} ({p.position}) と交代
                                       </option>
                                     ))}
                                   </select>
@@ -7619,9 +7647,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                                         L2 ({squad.find((p) => p.id === libero2Id)?.name || 'リベロ2'}) と交代
                                       </option>
                                     )}
-                                    {squad.filter((p) => p.position === 'リベロ' && p.id !== libero1Id && p.id !== libero2Id).map((p) => (
+                                    {squad.filter((p) => (p.position === 'リベロ' || p.position === 'レシーバー') && p.id !== libero1Id && p.id !== libero2Id).map((p) => (
                                       <option key={p.id} value={p.id}>
-                                        L (#{p.number} {p.name}) と交代
+                                        #{p.number} {p.name} ({p.position}) と交代
                                       </option>
                                     ))}
                                   </select>
@@ -7806,6 +7834,20 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                           </div>
                           <p className="text-[10px] text-slate-500 leading-relaxed">
                             入力されたラリー情報、スパイク履歴、チームメンバーは、ブラウザをリロードしても消えないよう自動セーブされています。
+                          </p>
+                        </div>
+
+                        <div className="pt-4 border-t border-white/5 space-y-2">
+                          <h4 className="text-[11px] font-black text-emerald-400 tracking-wider uppercase">基本チーム設定の反映</h4>
+                          <button
+                            type="button"
+                            onClick={handleApplyDefaultTeamConfig}
+                            className="w-full py-2 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 rounded-xl font-bold transition-all cursor-pointer"
+                          >
+                            メンバー・基本ローテ・リベロを最新設定に反映
+                          </button>
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            スコア・ラリー記録・セット情報は保持したまま、登録メンバー・基本ローテ・リベロ設定のみ最新の初期設定に更新します。
                           </p>
                         </div>
 
