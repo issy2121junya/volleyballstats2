@@ -110,7 +110,8 @@
         .text-slate-500 {
           color: #475569 !important;
         }
-        .print-only-header {
+        .print-only-header,
+        .print-only-block {
           display: block !important;
         }
         .page-break-inside-avoid,
@@ -130,52 +131,82 @@
         }
         .print-summary-grid {
           display: grid !important;
-          grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-          gap: 6px !important;
+          grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+          gap: 5px !important;
         }
         .print-summary-card {
-          padding: 8px 6px !important;
+          padding: 7px 5px !important;
           min-height: 0 !important;
           border-radius: 10px !important;
         }
         .print-summary-card .summary-label {
-          font-size: 7.5pt !important;
+          font-size: 7pt !important;
           line-height: 1.2 !important;
-          padding-right: 18px !important;
+          padding-right: 16px !important;
         }
         .print-summary-card .summary-rate {
-          font-size: 16pt !important;
+          font-size: 14pt !important;
           line-height: 1.1 !important;
         }
         .print-summary-card .summary-detail {
-          font-size: 6.5pt !important;
+          font-size: 6pt !important;
           line-height: 1.25 !important;
         }
         .print-summary-card .summary-grade {
-          width: 18px !important;
-          height: 18px !important;
-          font-size: 8pt !important;
-          top: 5px !important;
-          right: 5px !important;
+          width: 16px !important;
+          height: 16px !important;
+          font-size: 7.5pt !important;
+          top: 4px !important;
+          right: 4px !important;
         }
         .text-amber-300,
         .text-amber-200,
         .text-amber-100\/90 {
           color: #92400e !important;
         }
-        .text-emerald-400 {
+        .text-emerald-400,
+        .text-emerald-300 {
           color: #047857 !important;
         }
+        .text-blue-300,
+        .text-blue-400 {
+          color: #1d4ed8 !important;
+        }
+        .text-cyan-300,
+        .text-cyan-400 {
+          color: #0e7490 !important;
+        }
+        .text-rose-300,
+        .text-rose-400,
         .text-red-300,
-        .text-red-200 {
+        .text-red-200,
+        .text-red-400 {
           color: #b91c1c !important;
         }
+        .text-orange-300 {
+          color: #c2410c !important;
+        }
+        .text-purple-300 {
+          color: #6b21a8 !important;
+        }
+        .text-pink-300 {
+          color: #be185d !important;
+        }
         #practice-suggestions-view > * + * {
-          margin-top: 12px !important;
+          margin-top: 10px !important;
+        }
+        .pattern-bar-track {
+          background-color: #e2e8f0 !important;
+        }
+        .max-h-52,
+        .max-h-60 {
+          max-height: none !important;
+          overflow: visible !important;
         }
       }
 
-      .print-only-header {
+      .print-only-header,
+      .print-only-block {
         display: none;
       }
     </style>
@@ -1389,6 +1420,144 @@
         return { players, team };
       };
 
+      const POINT_PATTERNS = [
+        { key: 'A', label: 'A. サーブで直接・崩して得点', shortLabel: 'サーブ得点・崩し', color: 'bg-blue-500', textColor: 'text-blue-300', desc: 'サービスエース、またはA崩しサーブから得点したラリー' },
+        { key: 'B', label: 'B. サイドアウトの初回攻撃で得点', shortLabel: 'SO初回攻撃', color: 'bg-emerald-500', textColor: 'text-emerald-300', desc: '相手サーブをレシーブし、最初の自チーム攻撃で得点' },
+        { key: 'C', label: 'C. ラリー継続・切り返しで得点', shortLabel: 'ラリー継続・切替', color: 'bg-cyan-500', textColor: 'text-cyan-300', desc: '初回攻撃が決まらず続いた後の攻撃・ブロック得点' },
+        { key: 'D', label: 'D. 相手ミスで得点', shortLabel: '相手ミス', color: 'bg-amber-500', textColor: 'text-amber-300', desc: '相手のサーブ・スパイク・パス等のミスによる得点' },
+        { key: 'E', label: 'E. 判定不能', shortLabel: '判定不能', color: 'bg-slate-500', textColor: 'text-slate-300', desc: '既存データだけでは分類できない得点（推測なし）' },
+      ];
+
+      const LOSS_PATTERNS = [
+        { key: 'A', label: 'A. サーブミス', shortLabel: 'サーブミス', color: 'bg-rose-500', textColor: 'text-rose-300', desc: '自チームのサーブミス（D評価含む）' },
+        { key: 'B', label: 'B. サーブレシーブミス', shortLabel: 'レセプションミス', color: 'bg-red-500', textColor: 'text-red-300', desc: '相手サーブでのレセプション直接失点' },
+        { key: 'C', label: 'C. スパイクミス・被ブロック', shortLabel: 'スパイクミス・被B', color: 'bg-orange-500', textColor: 'text-orange-300', desc: '自チーム攻撃のミスまたは被ブロック' },
+        { key: 'D', label: 'D. パス・トスのミス', shortLabel: 'パス・トスミス', color: 'bg-amber-500', textColor: 'text-amber-300', desc: 'パスミス・トスミス・ドリブル等' },
+        { key: 'E', label: 'E. 相手攻撃を止められず失点', shortLabel: '相手攻撃失点', color: 'bg-purple-500', textColor: 'text-purple-300', desc: '被スパイク・スパイクレシーブミス等' },
+        { key: 'F', label: 'F. その他の自チームミス', shortLabel: 'その他ミス', color: 'bg-pink-500', textColor: 'text-pink-300', desc: 'その他の自チームミスによる失点' },
+        { key: 'G', label: 'G. 判定不能', shortLabel: '判定不能', color: 'bg-slate-500', textColor: 'text-slate-300', desc: '既存データだけでは分類できない失点（推測なし）' },
+      ];
+
+      const isOpponentErrorReason = (reason = '') => {
+        if (!reason) return false;
+        return reason === '相手ミス' || (reason.includes('相手') && (reason.includes('ミス') || reason.includes('反則')));
+      };
+
+      const classifyPointPattern = (log, ctx = {}) => {
+        const reason = log.reason || '';
+        const isSpikePoint = reason === 'スパイク得点' || log.spikeResult === '得点';
+        const isBlockPoint = reason === 'ブロック得点';
+        const isFeintPoint = reason === 'フェイント得点';
+
+        // A. サーブで直接・崩して得点
+        if (log.serverBefore === 'own' && (reason === 'サーブエース' || log.serveEvaluation === 'S' || log.serveEvaluation === 'A')) {
+          return 'A';
+        }
+        // D. 相手ミスで得点
+        if (isOpponentErrorReason(reason)) {
+          return 'D';
+        }
+        // C. ラリー継続・切り返しで得点
+        if (isBlockPoint) {
+          return 'C';
+        }
+        if ((ctx.hadContinuation || ctx.hadDefenseEvent) && (isSpikePoint || isFeintPoint)) {
+          return 'C';
+        }
+        if (log.serverBefore === 'own' && log.serveEvaluation === 'C' && (isSpikePoint || isFeintPoint)) {
+          return 'C';
+        }
+        // B. サイドアウトの初回攻撃で得点 (must have reception evaluation recorded to avoid guessing)
+        if (log.serverBefore === 'opp' && isSpikePoint && !ctx.hadContinuation && !ctx.hadDefenseEvent && log.receptionEvaluation) {
+          return 'B';
+        }
+        // E. 判定不能
+        return 'E';
+      };
+
+      const classifyLossPattern = (log) => {
+        const reason = log.reason || '';
+        // A. サーブミス
+        if (reason === 'サーブミス' || (log.serverBefore === 'own' && log.serveEvaluation === 'D')) {
+          return 'A';
+        }
+        // B. サーブレシーブミス
+        if (reason === 'サーブレシーブミス' || (log.serverBefore === 'opp' && log.receptionEvaluation === 'ミス')) {
+          return 'B';
+        }
+        // C. スパイクミス・被ブロック
+        if (['スパイクミス', '被ブロック'].includes(reason) || ['ミス', '被ブロック'].includes(log.spikeResult)) {
+          return 'C';
+        }
+        // D. パス・トスのミス
+        if (['パスミス', 'トスミス', 'パス・トスミス', 'ドリブル', 'オーバーネット'].includes(reason)) {
+          return 'D';
+        }
+        // E. 相手攻撃を止められず失点
+        if (['被スパイク', 'スパイクレシーブミス', '被フェイント', '相手エース', '被ブロック得点'].includes(reason)) {
+          return 'E';
+        }
+        // F. その他の自チームミス
+        if (reason === 'その他ミス') {
+          return 'F';
+        }
+        // G. 判定不能
+        return 'G';
+      };
+
+      const formatSetSelectionLabel = (selectedSetIndices, setMetaByIndex = {}, defaultOpponent = '') => {
+        if (!selectedSetIndices || selectedSetIndices.length === 0) {
+          return 'セット未選択（0セット分）';
+        }
+        const sorted = [...selectedSetIndices].sort((a, b) => a - b);
+        const setText = sorted.length === 1
+          ? `第${sorted[0] + 1}セット`
+          : `${sorted.map((i) => `第${i + 1}`).join('・')}セット`;
+        const oppNames = [...new Set(sorted.map((i) => (setMetaByIndex[i]?.opponentName || '').trim()).filter(Boolean))];
+        const oppText = oppNames.length > 0
+          ? oppNames.join('・')
+          : (defaultOpponent ? defaultOpponent : '未設定');
+        return `${setText}／相手：${oppText}／${sorted.length}セット分`;
+      };
+
+      const getMaxSetIndexFromMeta = (setMetaByIndex = {}) => {
+        return Object.keys(setMetaByIndex || {}).reduce((max, key) => {
+          const parsed = Number(key);
+          if (Number.isInteger(parsed) && parsed >= 0 && String(parsed) === String(key).trim() && parsed > max) {
+            return parsed;
+          }
+          return max;
+        }, -1);
+      };
+
+      const hasStoredSetScore = (meta) => {
+        if (!meta) return false;
+        const ownEmpty = meta.ownScore === '' || meta.ownScore === undefined || meta.ownScore === null;
+        const oppEmpty = meta.oppScore === '' || meta.oppScore === undefined || meta.oppScore === null;
+        if (ownEmpty || oppEmpty) return false;
+        return !Number.isNaN(Number(meta.ownScore)) && !Number.isNaN(Number(meta.oppScore));
+      };
+
+      const getEffectiveSetScore = (idx, sets = [], setMetaByIndex = {}) => {
+        if (sets && sets[idx]) {
+          return { ownScore: sets[idx].ownScore || 0, oppScore: sets[idx].oppScore || 0, fromMeta: false };
+        }
+        const meta = setMetaByIndex ? setMetaByIndex[idx] : null;
+        if (hasStoredSetScore(meta)) {
+          return { ownScore: Number(meta.ownScore), oppScore: Number(meta.oppScore), fromMeta: true };
+        }
+        return null;
+      };
+
+      const getTotalSetCount = (sets = [], currentSetIndex = 0, rallyLogs = [], setMetaByIndex = {}) => {
+        const maxFromLogs = (rallyLogs || []).reduce(
+          (max, l) => (typeof l?.setIndex === 'number' && l.setIndex > max ? l.setIndex : max),
+          -1
+        );
+        const maxFromMeta = getMaxSetIndexFromMeta(setMetaByIndex);
+        return Math.max(6, (sets || []).length, (currentSetIndex || 0) + 1, maxFromLogs + 1, maxFromMeta + 1);
+      };
+
       const calculateAdvancedAnalysis = (logs = [], squadRoster = [], options = {}) => {
         const {
           sets = [],
@@ -1397,11 +1566,128 @@
           oppScore = 0,
           matchStatus = 'live',
           selectedSetFilter = 'all',
+          selectedSetIndices = null,
+          setMetaByIndex = {},
         } = options;
 
-        const scoringLogs = logs.filter(isScoringRally);
+        // Build per-rally context (prior spike continuation / defense event within same set)
+        const scoringEntries = [];
+        const ctxBySet = {};
+        logs.forEach((log) => {
+          if (!log) return;
+          const sIdx = typeof log.setIndex === 'number' ? log.setIndex : 0;
+          if (!ctxBySet[sIdx]) {
+            ctxBySet[sIdx] = { hadContinuation: false, hadDefenseEvent: false };
+          }
+          if (isNonScoringLog(log)) {
+            if (log.spikeResult === '継続' || log.reason === 'スパイク打数加算(ラリー継続)') {
+              ctxBySet[sIdx].hadContinuation = true;
+            }
+            if (log.reason === 'ブロックタッチ' || log.reason === 'ディグ成功') {
+              ctxBySet[sIdx].hadDefenseEvent = true;
+            }
+            return;
+          }
+          const ctx = { ...ctxBySet[sIdx] };
+          ctxBySet[sIdx] = { hadContinuation: false, hadDefenseEvent: false };
+          const pointPatternKey = log.action === 'point' ? classifyPointPattern(log, ctx) : null;
+          const lossPatternKey = log.action === 'loss' ? classifyLossPattern(log) : null;
+          scoringEntries.push({ log, ctx, pointPatternKey, lossPatternKey });
+        });
 
-        // 1. Rotation-by-rotation analysis (R1..R6)
+        const scoringLogs = scoringEntries.map((e) => e.log);
+        const totalScoringPoints = scoringEntries.filter((e) => e.log.action === 'point').length;
+        const totalScoringLosses = scoringEntries.filter((e) => e.log.action === 'loss').length;
+
+        const addCountToMap = (map, key, payload) => {
+          if (!key) return;
+          if (!map[key]) map[key] = { ...payload, count: 0 };
+          map[key].count += 1;
+        };
+
+        const resolvePointPlayer = (log, patternKey) => {
+          if (patternKey === 'A') {
+            const s = getLogServerInfo(log);
+            return s.number ? { number: s.number, name: s.name || `選手 #${s.number}` } : null;
+          }
+          const num = normalizePlayerKey(log.spikePlayerNumber || log.playerNumber);
+          if (num) return { number: num, name: log.spikePlayerName || log.playerName || `選手 #${num}` };
+          return null;
+        };
+
+        const resolveLossPlayer = (log, patternKey) => {
+          if (patternKey === 'A') {
+            const s = getLogServerInfo(log);
+            return s.number ? { number: s.number, name: s.name || `選手 #${s.number}` } : null;
+          }
+          if (patternKey === 'B') {
+            const rNum = normalizePlayerKey(log.receptionPlayerNumber || log.playerNumber);
+            return rNum ? { number: rNum, name: log.receptionPlayerName || log.playerName || `選手 #${rNum}` } : null;
+          }
+          if (patternKey === 'C') {
+            const spNum = normalizePlayerKey(log.spikePlayerNumber || log.playerNumber);
+            return spNum ? { number: spNum, name: log.spikePlayerName || log.playerName || `選手 #${spNum}` } : null;
+          }
+          const num = normalizePlayerKey(log.playerNumber);
+          return num ? { number: num, name: log.playerName || `選手 #${num}` } : null;
+        };
+
+        // 2 & 3. Point Pattern Analysis (A..E) & Loss Pattern Analysis (A..G) — mutually exclusive
+        const pointPatternBuckets = {};
+        POINT_PATTERNS.forEach((p) => {
+          pointPatternBuckets[p.key] = { ...p, count: 0, rotMap: {}, playerMap: {} };
+        });
+        const lossPatternBuckets = {};
+        LOSS_PATTERNS.forEach((p) => {
+          lossPatternBuckets[p.key] = { ...p, count: 0, rotMap: {}, playerMap: {} };
+        });
+
+        scoringEntries.forEach(({ log, pointPatternKey, lossPatternKey }) => {
+          const rot = normalizeRotation(log.rotationBefore);
+          if (pointPatternKey && pointPatternBuckets[pointPatternKey]) {
+            const b = pointPatternBuckets[pointPatternKey];
+            b.count += 1;
+            if (rot) addCountToMap(b.rotMap, `R${rot}`, { rotation: rot });
+            const pl = resolvePointPlayer(log, pointPatternKey);
+            if (pl) addCountToMap(b.playerMap, pl.number, pl);
+          }
+          if (lossPatternKey && lossPatternBuckets[lossPatternKey]) {
+            const b = lossPatternBuckets[lossPatternKey];
+            b.count += 1;
+            if (rot) addCountToMap(b.rotMap, `R${rot}`, { rotation: rot });
+            const pl = resolveLossPlayer(log, lossPatternKey);
+            if (pl) addCountToMap(b.playerMap, pl.number, pl);
+          }
+        });
+
+        const finalizePatterns = (list, buckets, total) => list.map((def) => {
+          const b = buckets[def.key];
+          const topRotations = Object.values(b.rotMap).sort((a, z) => z.count - a.count || a.rotation - z.rotation).slice(0, 2);
+          const topPlayers = Object.values(b.playerMap).sort((a, z) => z.count - a.count || (parseInt(a.number, 10) || 0) - (parseInt(z.number, 10) || 0)).slice(0, 3);
+          return {
+            key: def.key,
+            label: def.label,
+            shortLabel: def.shortLabel,
+            desc: def.desc,
+            color: def.color,
+            textColor: def.textColor,
+            count: b.count,
+            total,
+            rate: total > 0 ? (b.count / total) * 100 : 0,
+            topRotations,
+            topPlayers,
+          };
+        });
+
+        const pointPatterns = finalizePatterns(POINT_PATTERNS, pointPatternBuckets, totalScoringPoints);
+        const lossPatterns = finalizePatterns(LOSS_PATTERNS, lossPatternBuckets, totalScoringLosses);
+        const pointPatternSum = pointPatterns.reduce((acc, p) => acc + p.count, 0);
+        const lossPatternSum = lossPatterns.reduce((acc, p) => acc + p.count, 0);
+
+        const pointPatternLabelMap = Object.fromEntries(POINT_PATTERNS.map((p) => [p.key, p.shortLabel]));
+        const lossPatternLabelMap = Object.fromEntries(LOSS_PATTERNS.map((p) => [p.key, p.shortLabel]));
+
+        // 1 & 4. Rotation-by-rotation analysis (R1..R6) with top patterns, reception errors, serve errors
         const rotationBuckets = {};
         for (let r = 1; r <= 6; r++) {
           rotationBuckets[r] = {
@@ -1414,11 +1700,15 @@
             ownServeTotal: 0,
             breaksWon: 0,
             ownServeLosses: 0,
+            receptionErrors: 0,
+            serveErrors: 0,
+            pointPatternMap: {},
+            lossPatternMap: {},
           };
         }
         let excludedNoRotationCount = 0;
 
-        scoringLogs.forEach((log) => {
+        scoringEntries.forEach(({ log, pointPatternKey, lossPatternKey }) => {
           const rot = normalizeRotation(log.rotationBefore);
           if (!rot) {
             excludedNoRotationCount += 1;
@@ -1427,8 +1717,16 @@
           const b = rotationBuckets[rot];
           if (log.action === 'point') {
             b.points += 1;
+            if (pointPatternKey) {
+              b.pointPatternMap[pointPatternKey] = (b.pointPatternMap[pointPatternKey] || 0) + 1;
+            }
           } else {
             b.losses += 1;
+            if (lossPatternKey) {
+              b.lossPatternMap[lossPatternKey] = (b.lossPatternMap[lossPatternKey] || 0) + 1;
+            }
+            if (lossPatternKey === 'B') b.receptionErrors += 1;
+            if (lossPatternKey === 'A') b.serveErrors += 1;
           }
           if (log.serverBefore === 'opp') {
             b.oppServeTotal += 1;
@@ -1442,30 +1740,58 @@
         });
 
         let maxOppServeLosses = 0;
+        let minDiff = Infinity;
+        let minSideoutRate = Infinity;
         for (let r = 1; r <= 6; r++) {
-          if (rotationBuckets[r].oppServeLosses > maxOppServeLosses) {
-            maxOppServeLosses = rotationBuckets[r].oppServeLosses;
+          const b = rotationBuckets[r];
+          if (b.oppServeLosses > maxOppServeLosses) {
+            maxOppServeLosses = b.oppServeLosses;
+          }
+          if (b.points + b.losses > 0) {
+            const diff = b.points - b.losses;
+            if (diff < minDiff) minDiff = diff;
+          }
+          if (b.oppServeTotal > 0) {
+            const so = (b.sideoutsWon / b.oppServeTotal) * 100;
+            if (so < minSideoutRate) minSideoutRate = so;
           }
         }
+
+        const pickTopPattern = (map, labelMap) => {
+          const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
+          if (entries.length === 0) return null;
+          const [key, count] = entries[0];
+          return { key, label: labelMap[key] || key, count };
+        };
 
         const rotationStats = [1, 2, 3, 4, 5, 6].map((r) => {
           const b = rotationBuckets[r];
           const total = b.points + b.losses;
+          const diff = b.points - b.losses;
           const sideoutRate = b.oppServeTotal > 0 ? (b.sideoutsWon / b.oppServeTotal) * 100 : 0;
           const breakRate = b.ownServeTotal > 0 ? (b.breaksWon / b.ownServeTotal) * 100 : 0;
           const isWeak = maxOppServeLosses > 0 && b.oppServeLosses === maxOppServeLosses;
+          const isWorstDiff = total > 0 && minDiff < Infinity && diff === minDiff;
+          const isLowestSideout = b.oppServeTotal > 0 && minSideoutRate < Infinity && Math.abs(sideoutRate - minSideoutRate) < 0.0001;
           return {
             ...b,
             total,
+            diff,
             sideoutRate,
             breakRate,
             isWeak,
+            isWorstDiff,
+            isLowestSideout,
+            topPointPattern: pickTopPattern(b.pointPatternMap, pointPatternLabelMap),
+            topLossPattern: pickTopPattern(b.lossPatternMap, lossPatternLabelMap),
           };
         });
 
         const weakRotations = rotationStats.filter((r) => r.isWeak).map((r) => r.rotation);
+        const worstDiffRotations = rotationStats.filter((r) => r.isWorstDiff).map((r) => r.rotation);
+        const lowestSideoutRotations = rotationStats.filter((r) => r.isLowestSideout).map((r) => r.rotation);
 
-        // 2. Reception quality vs attack link (A / B / C / ミス)
+        // 5. Reception quality vs attack link (A / B / C / ミス) — recorded player & eval only!
         const recGrades = ['A', 'B', 'C', 'ミス'];
         const recBuckets = {};
         recGrades.forEach((g) => {
@@ -1473,40 +1799,38 @@
             grade: g,
             count: 0,
             points: 0,
+            losses: 0,
             directLosses: 0,
             spikeAttempts: 0,
             spikeKills: 0,
             spikeErrors: 0,
+            firstSpikeAttempts: 0,
+            firstSpikeKills: 0,
           };
         });
 
-        logs.forEach((log) => {
-          if (!log || log.serverBefore !== 'opp' || !log.receptionEvaluation) return;
+        scoringEntries.forEach(({ log, ctx }) => {
+          if (!log || log.serverBefore !== 'opp') return;
+          const hasRecPlayer = Boolean(normalizePlayerKey(log.receptionPlayerNumber));
+          if (!hasRecPlayer || !log.receptionEvaluation) return;
           const g = recBuckets[log.receptionEvaluation];
           if (!g) return;
-          const scoring = isScoringRally(log);
+
+          g.count += 1;
+          if (log.action === 'point') g.points += 1;
+          else g.losses += 1;
+          if (log.receptionEvaluation === 'ミス') g.directLosses += 1;
+
           const hasSpike = Boolean(log.spikePlayerNumber) || ['スパイク得点', 'スパイクミス', '被ブロック'].includes(log.reason);
-
-          if (scoring) {
-            g.count += 1;
-            if (log.action === 'point') {
-              g.points += 1;
-            }
-            if (log.receptionEvaluation === 'ミス') {
-              g.directLosses += 1;
-            }
-          }
-
           if (hasSpike) {
             g.spikeAttempts += 1;
-            if (log.spikeResult === '得点' || (!log.spikeResult && log.reason === 'スパイク得点')) {
-              g.spikeKills += 1;
-            } else if (
-              log.spikeResult === 'ミス' ||
-              log.spikeResult === '被ブロック' ||
-              (!log.spikeResult && (log.reason === 'スパイクミス' || log.reason === '被ブロック'))
-            ) {
-              g.spikeErrors += 1;
+            const isKill = log.spikeResult === '得点' || (!log.spikeResult && log.reason === 'スパイク得点');
+            const isErr = log.spikeResult === 'ミス' || log.spikeResult === '被ブロック' || (!log.spikeResult && (log.reason === 'スパイクミス' || log.reason === '被ブロック'));
+            if (isKill) g.spikeKills += 1;
+            else if (isErr) g.spikeErrors += 1;
+            if (!ctx.hadContinuation) {
+              g.firstSpikeAttempts += 1;
+              if (isKill) g.firstSpikeKills += 1;
             }
           }
         });
@@ -1514,13 +1838,17 @@
         const receptionQualityStats = recGrades.map((grade) => {
           const b = recBuckets[grade];
           const spikeKillRate = b.spikeAttempts > 0 ? (b.spikeKills / b.spikeAttempts) * 100 : 0;
+          const firstSpikeKillRate = b.firstSpikeAttempts > 0 ? (b.firstSpikeKills / b.firstSpikeAttempts) * 100 : 0;
           const spikeErrorRate = b.spikeAttempts > 0 ? (b.spikeErrors / b.spikeAttempts) * 100 : 0;
           const pointRate = b.count > 0 ? (b.points / b.count) * 100 : 0;
+          const lossRate = b.count > 0 ? (b.losses / b.count) * 100 : 0;
           return {
             ...b,
             spikeKillRate,
+            firstSpikeKillRate,
             spikeErrorRate,
             pointRate,
+            lossRate,
           };
         });
 
@@ -1529,35 +1857,37 @@
         const recC = receptionQualityStats.find((x) => x.grade === 'C');
         const recMiss = receptionQualityStats.find((x) => x.grade === 'ミス');
         const summaryParts = [];
-        if (recA && recA.spikeAttempts > 0) summaryParts.push(`Aカットでは決定率${recA.spikeKillRate.toFixed(0)}%（${recA.spikeKills}/${recA.spikeAttempts}本）`);
-        if (recB && recB.spikeAttempts > 0) summaryParts.push(`Bカットでは決定率${recB.spikeKillRate.toFixed(0)}%（${recB.spikeKills}/${recB.spikeAttempts}本）`);
-        if (recC && recC.spikeAttempts > 0) summaryParts.push(`Cカットでは決定率${recC.spikeKillRate.toFixed(0)}%（${recC.spikeKills}/${recC.spikeAttempts}本）`);
+        if (recA && recA.firstSpikeAttempts > 0) summaryParts.push(`Aカットでは初回決定率${recA.firstSpikeKillRate.toFixed(0)}%（${recA.firstSpikeKills}/${recA.firstSpikeAttempts}本）`);
+        if (recB && recB.firstSpikeAttempts > 0) summaryParts.push(`Bカットでは初回決定率${recB.firstSpikeKillRate.toFixed(0)}%（${recB.firstSpikeKills}/${recB.firstSpikeAttempts}本）`);
+        if (recC && recC.firstSpikeAttempts > 0) summaryParts.push(`Cカットでは初回決定率${recC.firstSpikeKillRate.toFixed(0)}%（${recC.firstSpikeKills}/${recC.firstSpikeAttempts}本）`);
         let receptionSummaryText = summaryParts.length > 0
           ? `${summaryParts.join('、')}です。`
           : 'レセプション評価と連動したスパイク記録が増えると、カット精度と決定率の差を比較できます。';
-        if (recA && recC && recA.spikeAttempts > 0 && recC.spikeAttempts > 0) {
-          const diff = recA.spikeKillRate - recC.spikeKillRate;
+        if (recA && recC && recA.firstSpikeAttempts > 0 && recC.firstSpikeAttempts > 0) {
+          const diff = recA.firstSpikeKillRate - recC.firstSpikeKillRate;
           receptionSummaryText += `（A/C差 ${diff >= 0 ? '+' : ''}${diff.toFixed(0)}pt）`;
         }
         if (recMiss && recMiss.directLosses > 0) {
           receptionSummaryText += ` レセプションミスによる直接失点は${recMiss.directLosses}本です。`;
         }
 
-        // 3. Streaks: 3+ loss streaks, 2+ point streaks, and own-serve break streaks
-        const logsBySet = {};
-        scoringLogs.forEach((log) => {
-          const sIdx = typeof log.setIndex === 'number' ? log.setIndex : 0;
-          if (!logsBySet[sIdx]) logsBySet[sIdx] = [];
-          logsBySet[sIdx].push(log);
+        // 3 & 7. Streaks: 3+ loss streaks, 3+ point streaks, and own-serve break streaks (2+)
+        const entriesBySet = {};
+        scoringEntries.forEach((entry) => {
+          const sIdx = typeof entry.log.setIndex === 'number' ? entry.log.setIndex : 0;
+          if (!entriesBySet[sIdx]) entriesBySet[sIdx] = [];
+          entriesBySet[sIdx].push(entry);
         });
 
         const lossStreaks = [];
         const pointStreaks = [];
+        const pointStreaks3 = [];
         const serveBreakStreaks = [];
+        const streakServeLogIds = new Set();
 
-        Object.keys(logsBySet).sort((a, b) => Number(a) - Number(b)).forEach((sKey) => {
+        Object.keys(entriesBySet).sort((a, b) => Number(a) - Number(b)).forEach((sKey) => {
           const sIdx = Number(sKey);
-          const sLogs = logsBySet[sKey];
+          const sEntries = entriesBySet[sKey];
 
           let curLossRun = [];
           let curPointRun = [];
@@ -1567,15 +1897,18 @@
             if (curLossRun.length >= 3) {
               const first = curLossRun[0];
               const last = curLossRun[curLossRun.length - 1];
-              const rots = [...new Set(curLossRun.map((l) => normalizeRotation(l.rotationBefore)).filter(Boolean))];
+              const rots = [...new Set(curLossRun.map((e) => normalizeRotation(e.log.rotationBefore)).filter(Boolean))];
+              const triggerPatternKey = first.lossPatternKey || 'G';
               lossStreaks.push({
                 setIndex: sIdx,
                 length: curLossRun.length,
-                rotationStart: normalizeRotation(first.rotationBefore),
+                rotationStart: normalizeRotation(first.log.rotationBefore),
                 rotations: rots,
-                triggerReason: first.reason || '不明な失点',
-                reasons: curLossRun.map((l) => l.reason || '不明な失点'),
-                scoreRange: `${first.ownScoreBefore ?? 0}-${first.oppScoreBefore ?? 0} → ${last.ownScoreAfter ?? 0}-${last.oppScoreAfter ?? 0}`,
+                triggerReason: first.log.reason || '不明な失点',
+                triggerPatternKey,
+                triggerPatternLabel: lossPatternLabelMap[triggerPatternKey] || '判定不能',
+                reasons: curLossRun.map((e) => e.log.reason || '不明な失点'),
+                scoreRange: `${first.log.ownScoreBefore ?? 0}-${first.log.oppScoreBefore ?? 0} → ${last.log.ownScoreAfter ?? 0}-${last.log.oppScoreAfter ?? 0}`,
               });
             }
             curLossRun = [];
@@ -1585,23 +1918,43 @@
             if (curPointRun.length >= 2) {
               const first = curPointRun[0];
               const last = curPointRun[curPointRun.length - 1];
-              pointStreaks.push({
+              const rots = [...new Set(curPointRun.map((e) => normalizeRotation(e.log.rotationBefore)).filter(Boolean))];
+              const serverLabels = [];
+              const seenServers = new Set();
+              curPointRun.forEach((e) => {
+                if (e.log.serverBefore === 'own') {
+                  const s = getLogServerInfo(e.log);
+                  const key = s.number ? `#${s.number}` : '未記録';
+                  if (!seenServers.has(key)) {
+                    seenServers.add(key);
+                    serverLabels.push(s.number ? `#${s.number} ${s.name}` : 'サーバー未記録');
+                  }
+                }
+              });
+              const item = {
                 setIndex: sIdx,
                 length: curPointRun.length,
-                rotationStart: normalizeRotation(first.rotationBefore),
-                scoreRange: `${first.ownScoreBefore ?? 0}-${first.oppScoreBefore ?? 0} → ${last.ownScoreAfter ?? 0}-${last.oppScoreAfter ?? 0}`,
-              });
+                rotationStart: normalizeRotation(first.log.rotationBefore),
+                rotations: rots,
+                servers: serverLabels,
+                scoreRange: `${first.log.ownScoreBefore ?? 0}-${first.log.oppScoreBefore ?? 0} → ${last.log.ownScoreAfter ?? 0}-${last.log.oppScoreAfter ?? 0}`,
+              };
+              pointStreaks.push(item);
+              if (curPointRun.length >= 3) pointStreaks3.push(item);
             }
             curPointRun = [];
           };
 
           const flushServe = () => {
             if (curServeRun.length >= 2) {
-              const first = curServeRun[0];
-              const last = curServeRun[curServeRun.length - 1];
+              const first = curServeRun[0].log;
+              const last = curServeRun[curServeRun.length - 1].log;
               const firstServer = getLogServerInfo(first);
               const sNum = firstServer.number;
               const sName = firstServer.name;
+              curServeRun.forEach((e) => {
+                if (e.log.id) streakServeLogIds.add(e.log.id);
+              });
               serveBreakStreaks.push({
                 setIndex: sIdx,
                 count: curServeRun.length,
@@ -1614,22 +1967,22 @@
             curServeRun = [];
           };
 
-          sLogs.forEach((log) => {
-            if (log.action === 'loss') {
+          sEntries.forEach((entry) => {
+            if (entry.log.action === 'loss') {
               flushPoint();
               flushServe();
-              curLossRun.push(log);
+              curLossRun.push(entry);
             } else {
               flushLoss();
-              curPointRun.push(log);
-              if (log.serverBefore === 'own') {
-                const sNum = getLogServerInfo(log).number;
+              curPointRun.push(entry);
+              if (entry.log.serverBefore === 'own') {
+                const sNum = getLogServerInfo(entry.log).number;
                 const prevFirst = curServeRun[0];
-                const prevNum = prevFirst ? getLogServerInfo(prevFirst).number : '';
+                const prevNum = prevFirst ? getLogServerInfo(prevFirst.log).number : '';
                 if (curServeRun.length > 0 && sNum !== prevNum) {
                   flushServe();
                 }
-                curServeRun.push(log);
+                curServeRun.push(entry);
               } else {
                 flushServe();
               }
@@ -1642,8 +1995,41 @@
         });
 
         serveBreakStreaks.sort((a, b) => b.count - a.count || a.setIndex - b.setIndex);
+        const maxLossStreak = lossStreaks.reduce((m, s) => Math.max(m, s.length), 0);
+        const maxPointStreak3 = pointStreaks3.reduce((m, s) => Math.max(m, s.length), 0);
 
-        // 4. Loss reason ranking (scoring losses only)
+        // 6. Serve evaluation → point flow (S / A / C / D) — recorded serverNumber & eval only
+        const serveGrades = [
+          { grade: 'S', label: 'S（エース）' },
+          { grade: 'A', label: 'A（崩し）' },
+          { grade: 'C', label: 'C（通常）' },
+          { grade: 'D', label: 'D（ミス）' },
+        ];
+        const serveFlowBuckets = {};
+        serveGrades.forEach(({ grade, label }) => {
+          serveFlowBuckets[grade] = { grade, label, count: 0, points: 0, losses: 0, streakCount: 0 };
+        });
+        scoringLogs.forEach((log) => {
+          if (log.serverBefore !== 'own') return;
+          const serverInfo = getLogServerInfo(log);
+          if (!serverInfo.number || !log.serveEvaluation) return;
+          const b = serveFlowBuckets[log.serveEvaluation];
+          if (!b) return;
+          b.count += 1;
+          if (log.action === 'point') b.points += 1;
+          else b.losses += 1;
+          if (log.id && streakServeLogIds.has(log.id)) b.streakCount += 1;
+        });
+        const serveQualityStats = serveGrades.map(({ grade }) => {
+          const b = serveFlowBuckets[grade];
+          return {
+            ...b,
+            pointRate: b.count > 0 ? (b.points / b.count) * 100 : 0,
+            lossRate: b.count > 0 ? (b.losses / b.count) * 100 : 0,
+          };
+        });
+
+        // Loss reason ranking (scoring losses only)
         const lossReasonMap = {};
         let totalLosses = 0;
         scoringLogs.forEach((log) => {
@@ -1662,17 +2048,39 @@
           }))
           .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'ja'));
 
-        // 5. Data completeness & score consistency warnings
+        // Data completeness & score consistency warnings
         let expectedScoreTotal = 0;
-        if (selectedSetFilter === 'all') {
-          const setsSum = sets.reduce((acc, s) => acc + (s?.ownScore || 0) + (s?.oppScore || 0), 0);
-          expectedScoreTotal = matchStatus === 'finished' ? setsSum : setsSum + (ownScore || 0) + (oppScore || 0);
+        if (Array.isArray(selectedSetIndices)) {
+          selectedSetIndices.forEach((idx) => {
+            const targetSet = getEffectiveSetScore(idx, sets, setMetaByIndex);
+            if (targetSet && !targetSet.fromMeta) {
+              expectedScoreTotal += targetSet.ownScore + targetSet.oppScore;
+            } else if (idx === currentSetIndex && matchStatus === 'live') {
+              expectedScoreTotal += (ownScore || 0) + (oppScore || 0);
+            } else if (targetSet) {
+              expectedScoreTotal += targetSet.ownScore + targetSet.oppScore;
+            }
+          });
+        } else if (selectedSetFilter === 'all') {
+          const maxIdx = Math.max(sets.length - 1, getMaxSetIndexFromMeta(setMetaByIndex), currentSetIndex);
+          for (let idx = 0; idx <= maxIdx; idx += 1) {
+            const targetSet = getEffectiveSetScore(idx, sets, setMetaByIndex);
+            if (targetSet && !targetSet.fromMeta) {
+              expectedScoreTotal += targetSet.ownScore + targetSet.oppScore;
+            } else if (idx === currentSetIndex && matchStatus !== 'finished') {
+              expectedScoreTotal += (ownScore || 0) + (oppScore || 0);
+            } else if (targetSet) {
+              expectedScoreTotal += targetSet.ownScore + targetSet.oppScore;
+            }
+          }
         } else {
-          const targetSet = sets[selectedSetFilter];
-          if (targetSet) {
-            expectedScoreTotal = (targetSet.ownScore || 0) + (targetSet.oppScore || 0);
+          const targetSet = getEffectiveSetScore(selectedSetFilter, sets, setMetaByIndex);
+          if (targetSet && !targetSet.fromMeta) {
+            expectedScoreTotal = targetSet.ownScore + targetSet.oppScore;
           } else if (selectedSetFilter === currentSetIndex && matchStatus === 'live') {
             expectedScoreTotal = (ownScore || 0) + (oppScore || 0);
+          } else if (targetSet) {
+            expectedScoreTotal = targetSet.ownScore + targetSet.oppScore;
           }
         }
 
@@ -1696,7 +2104,6 @@
         const validServeEvals = new Set(['S', 'A', 'C', 'D']);
         const validRecEvals = new Set(['A', 'B', 'C', 'ミス']);
 
-        // Track exact keys matching calculateRecordedStats so we can verify player-table sums against team totals
         const recCheck = calculateRecordedStats(logs, squadRoster);
         const playerSumServes = recCheck.players.reduce((acc, p) => acc + p.totalServes, 0);
         const playerSumReceptions = recCheck.players.reduce((acc, p) => acc + p.totalReceptions, 0);
@@ -1790,6 +2197,112 @@
           denominatorCheck.reception.matched &&
           denominatorCheck.spike.matched;
 
+        // 8. Auto-generated cautious analysis comments (strictly evidence-based)
+        const autoComments = [];
+        const topPointKnown = [...pointPatterns].filter((p) => p.key !== 'E' && p.count > 0).sort((a, b) => b.count - a.count)[0];
+        const pointUnknown = pointPatterns.find((p) => p.key === 'E');
+        if (totalScoringPoints === 0) {
+          autoComments.push({ category: '得点パターン', text: '対象セットに得点ラリーの記録がないため、得点パターンは判定できません。', isRef: true });
+        } else if (topPointKnown) {
+          const isRef = totalScoringPoints < 10;
+          autoComments.push({
+            category: '最も多い得点パターン',
+            text: `分類できた中では「${topPointKnown.shortLabel}」が最多の ${topPointKnown.count}/${totalScoringPoints}点（${topPointKnown.rate.toFixed(0)}%）です。${pointUnknown && pointUnknown.count > 0 ? `※判定不能が ${pointUnknown.count}/${totalScoringPoints}点 あります。` : ''}${isRef ? '（参考）' : ''}`,
+            isRef,
+          });
+        } else {
+          autoComments.push({ category: '最も多い得点パターン', text: `全得点 ${totalScoringPoints}点が「判定不能」のため、サーブ・レセプション評価を併せて記録すると傾向が見えてきます。（参考）`, isRef: true });
+        }
+
+        const topLossKnown = [...lossPatterns].filter((p) => p.key !== 'G' && p.count > 0).sort((a, b) => b.count - a.count)[0];
+        const lossUnknown = lossPatterns.find((p) => p.key === 'G');
+        if (totalScoringLosses === 0) {
+          autoComments.push({ category: '失点パターン', text: '対象セットに失点ラリーの記録がないため、失点パターンは判定できません。', isRef: true });
+        } else if (topLossKnown) {
+          const isRef = totalScoringLosses < 10;
+          autoComments.push({
+            category: '最も多い失点パターン',
+            text: `分類できた中では「${topLossKnown.shortLabel}」が最多の ${topLossKnown.count}/${totalScoringLosses}点（${topLossKnown.rate.toFixed(0)}%）です。${lossUnknown && lossUnknown.count > 0 ? `※判定不能が ${lossUnknown.count}/${totalScoringLosses}点 あります。` : ''}${isRef ? '（参考）' : ''}`,
+            isRef,
+          });
+        } else {
+          autoComments.push({ category: '最も多い失点パターン', text: `全失点 ${totalScoringLosses}点が「判定不能」のため、失点理由の入力があると傾向を把握できます。（参考）`, isRef: true });
+        }
+
+        const worstRotObj = rotationStats.filter((r) => r.total > 0).sort((a, b) => a.diff - b.diff || a.sideoutRate - b.sideoutRate)[0];
+        if (worstRotObj) {
+          const isRef = worstRotObj.total < 10;
+          const mainLossText = worstRotObj.topLossPattern ? `主な失点パターンは「${worstRotObj.topLossPattern.label}」（${worstRotObj.topLossPattern.count}点）` : '主な失点パターンは未確定';
+          autoComments.push({
+            category: '最も弱いローテーション',
+            text: `得失点差ベースでは R${worstRotObj.rotation} が ${worstRotObj.diff > 0 ? `+${worstRotObj.diff}` : worstRotObj.diff}（得点${worstRotObj.points}/失点${worstRotObj.losses}、SO率${worstRotObj.sideoutRate.toFixed(0)}%・${worstRotObj.sideoutsWon}/${worstRotObj.oppServeTotal}回）で最も苦戦しており、${mainLossText}です。${isRef ? '（参考）' : ''}`,
+            isRef,
+          });
+        } else {
+          autoComments.push({ category: '最も弱いローテーション', text: 'ローテーション情報が記録されたラリーがないため、判定できません。', isRef: true });
+        }
+
+        const recACount = recA ? recA.count : 0;
+        const recAPoints = recA ? recA.points : 0;
+        const recBCCount = (recB ? recB.count : 0) + (recC ? recC.count : 0);
+        const recBCPoints = (recB ? recB.points : 0) + (recC ? recC.points : 0);
+        if (recACount > 0 && recBCCount > 0) {
+          const aRate = (recAPoints / recACount) * 100;
+          const bcRate = (recBCPoints / recBCCount) * 100;
+          const diff = aRate - bcRate;
+          const isRef = recACount < 10 || recBCCount < 10;
+          autoComments.push({
+            category: 'レシーブA vs B・C（得点率）',
+            text: `レシーブAの得点率は ${aRate.toFixed(0)}%（${recAPoints}/${recACount}回）、B・Cの得点率は ${bcRate.toFixed(0)}%（${recBCPoints}/${recBCCount}回）で、差は ${diff >= 0 ? '+' : ''}${diff.toFixed(0)}pt です。${isRef ? '（本数が少ないため参考）' : ''}`,
+            isRef,
+          });
+        } else {
+          autoComments.push({
+            category: 'レシーブA vs B・C（得点率）',
+            text: `レシーブ評価と選手の同時記録（A: ${recACount}回 / B・C: ${recBCCount}回）が不足しているため、得点率の比較はまだ判断できません。`,
+            isRef: true,
+          });
+        }
+
+        const srvS = serveQualityStats.find((s) => s.grade === 'S');
+        const srvA = serveQualityStats.find((s) => s.grade === 'A');
+        const srvC = serveQualityStats.find((s) => s.grade === 'C');
+        const srvASCount = (srvS ? srvS.count : 0) + (srvA ? srvA.count : 0);
+        const srvASPoints = (srvS ? srvS.points : 0) + (srvA ? srvA.points : 0);
+        const srvCCount = srvC ? srvC.count : 0;
+        const srvCPoints = srvC ? srvC.points : 0;
+        if (srvASCount > 0 && srvCCount > 0) {
+          const asRate = (srvASPoints / srvASCount) * 100;
+          const cRate = (srvCPoints / srvCCount) * 100;
+          const diff = asRate - cRate;
+          const isRef = srvASCount < 10 || srvCCount < 10;
+          autoComments.push({
+            category: 'サーブS・A vs C（得点率）',
+            text: `サーブS・Aの得点率は ${asRate.toFixed(0)}%（${srvASPoints}/${srvASCount}回）、C通常の得点率は ${cRate.toFixed(0)}%（${srvCPoints}/${srvCCount}回）で、差は ${diff >= 0 ? '+' : ''}${diff.toFixed(0)}pt です。${isRef ? '（本数が少ないため参考）' : ''}`,
+            isRef,
+          });
+        } else {
+          autoComments.push({
+            category: 'サーブS・A vs C（得点率）',
+            text: `サーバーとサーブ評価の同時記録（S・A: ${srvASCount}回 / C: ${srvCCount}回）が不足しているため、得点率の比較はまだ判断できません。`,
+            isRef: true,
+          });
+        }
+
+        const insufficientNotes = [];
+        if (missingServeTotalCount > 0) insufficientNotes.push(`サーブ未記録${missingServeTotalCount}件`);
+        if (missingReceptionTotalCount > 0) insufficientNotes.push(`レセプション未記録${missingReceptionTotalCount}件`);
+        if (excludedNoRotationCount > 0) insufficientNotes.push(`ローテ未記録${excludedNoRotationCount}件`);
+        if (pointUnknown && pointUnknown.count > 0) insufficientNotes.push(`得点パターン判定不能${pointUnknown.count}件`);
+        if (lossUnknown && lossUnknown.count > 0) insufficientNotes.push(`失点パターン判定不能${lossUnknown.count}件`);
+        if (insufficientNotes.length > 0) {
+          autoComments.push({
+            category: 'データ不足・判断できない項目',
+            text: `${insufficientNotes.join('／')}があるため、該当部分は推測せず分母除外または「判定不能」としています。`,
+            isRef: true,
+          });
+        }
+
         const dataWarnings = {
           scoreExpected: expectedScoreTotal,
           rallyCount,
@@ -1812,16 +2325,29 @@
 
         return {
           scoringLogs,
+          totalScoringPoints,
+          totalScoringLosses,
+          pointPatterns,
+          lossPatterns,
+          pointPatternSum,
+          lossPatternSum,
           rotationStats,
           weakRotations,
+          worstDiffRotations,
+          lowestSideoutRotations,
           excludedNoRotationCount,
           receptionQualityStats,
           receptionSummaryText,
+          serveQualityStats,
           lossStreaks,
+          maxLossStreak,
           pointStreaks,
+          pointStreaks3,
+          maxPointStreak3,
           serveBreakStreaks,
           lossReasonRanking,
           totalLosses,
+          autoComments,
           denominatorCheck,
           dataWarnings,
         };
@@ -1838,19 +2364,136 @@
         ownScore = 0,
         oppScore = 0,
         matchStatus = 'live',
+        setMetaByIndex = {},
+        onUpdateSetMeta,
+        onAddSet,
+        onStartRecordingSet,
+        selectedSetIndices = null,
+        onChangeSelectedSetIndices,
+        currentCourtSnapshot = null,
         onExportSpreadsheet,
         onDownloadPDF
       }) {
         const [copied, setCopied] = useState(false);
-        const [selectedSetFilter, setSelectedSetFilter] = useState('all');
+        const [localSelectedSetIndices, setLocalSelectedSetIndices] = useState(null);
         const [playerStatsViewMode, setPlayerStatsViewMode] = useState('card');
         const [sortBy, setSortBy] = useState('netContribution');
+        const [editingSetIdx, setEditingSetIdx] = useState(null);
+        const [editDraft, setEditDraft] = useState({ opponentName: '', starters: '', libero: '', substitutes: '', memo: '', ownScore: '', oppScore: '' });
+        const [showSetMetaPanel, setShowSetMetaPanel] = useState(false);
+
+        const activeSelectedSetIndices = onChangeSelectedSetIndices ? selectedSetIndices : localSelectedSetIndices;
+        const setActiveSelectedSetIndices = onChangeSelectedSetIndices || setLocalSelectedSetIndices;
+
+        const totalSetCount = useMemo(
+          () => getTotalSetCount(sets, currentSetIndex, rallyLogs, setMetaByIndex),
+          [sets, currentSetIndex, rallyLogs, setMetaByIndex]
+        );
+        const allSetIndices = useMemo(() => Array.from({ length: totalSetCount }, (_, idx) => idx), [totalSetCount]);
+
+        const effectiveSelectedSetIndices = useMemo(() => {
+          if (activeSelectedSetIndices === null) return allSetIndices;
+          return [...new Set(activeSelectedSetIndices)].filter((i) => i >= 0).sort((a, b) => a - b);
+        }, [activeSelectedSetIndices, allSetIndices]);
+
+        const isAllSetsSelected = activeSelectedSetIndices === null || effectiveSelectedSetIndices.length === allSetIndices.length;
+
+        const getMergedSetMeta = (idx) => {
+          const baseSet = sets[idx] || {};
+          const stored = setMetaByIndex[idx] || {};
+          return {
+            opponentName: stored.opponentName ?? baseSet.opponentName ?? '',
+            starters: stored.starters ?? baseSet.starters ?? '',
+            libero: stored.libero ?? baseSet.libero ?? '',
+            substitutes: stored.substitutes ?? baseSet.substitutes ?? '',
+            memo: stored.memo ?? baseSet.memo ?? '',
+            ownScore: stored.ownScore !== undefined && stored.ownScore !== null ? String(stored.ownScore) : '',
+            oppScore: stored.oppScore !== undefined && stored.oppScore !== null ? String(stored.oppScore) : '',
+          };
+        };
+
+        const distinctOpponents = useMemo(() => {
+          return [...new Set(allSetIndices.map((i) => (getMergedSetMeta(i).opponentName || '').trim()).filter(Boolean))];
+        }, [allSetIndices, sets, setMetaByIndex]);
+
+        const distinctMemos = useMemo(() => {
+          return [...new Set(allSetIndices.map((i) => (getMergedSetMeta(i).memo || '').trim()).filter(Boolean))];
+        }, [allSetIndices, sets, setMetaByIndex]);
+
+        const selectionSummaryLabel = useMemo(() => {
+          if (activeSelectedSetIndices === null) {
+            const oppNames = [...new Set(allSetIndices.map((i) => (getMergedSetMeta(i).opponentName || '').trim()).filter(Boolean))];
+            const oppText = oppNames.length > 0 ? oppNames.join('・') : (opponentName || '未設定');
+            return `全セット（第1〜第${allSetIndices.length}セット）／相手：${oppText}／${allSetIndices.length}セット分`;
+          }
+          return formatSetSelectionLabel(effectiveSelectedSetIndices, Object.fromEntries(allSetIndices.map((i) => [i, getMergedSetMeta(i)])), opponentName);
+        }, [activeSelectedSetIndices, effectiveSelectedSetIndices, allSetIndices, sets, setMetaByIndex, opponentName]);
+
+        const selectedSetFilter = isAllSetsSelected
+          ? 'all'
+          : (effectiveSelectedSetIndices.length === 1 ? effectiveSelectedSetIndices[0] : 'multi');
+
+        const toggleSetIndex = (idx) => {
+          const base = activeSelectedSetIndices === null ? [...allSetIndices] : [...effectiveSelectedSetIndices];
+          const exists = base.includes(idx);
+          const next = exists ? base.filter((i) => i !== idx) : [...base, idx].sort((a, b) => a - b);
+          setActiveSelectedSetIndices(next);
+        };
+
+        const selectOnlyOpponent = (opp) => {
+          const matched = allSetIndices.filter((i) => (getMergedSetMeta(i).opponentName || '').trim() === opp);
+          setActiveSelectedSetIndices(matched);
+        };
+
+        const selectOnlyMemo = (memo) => {
+          const matched = allSetIndices.filter((i) => (getMergedSetMeta(i).memo || '').trim() === memo);
+          setActiveSelectedSetIndices(matched);
+        };
+
+        const openSetMetaEditor = (idx) => {
+          const meta = getMergedSetMeta(idx);
+          setEditDraft(meta);
+          setEditingSetIdx(idx);
+          setShowSetMetaPanel(true);
+        };
+
+        const saveSetMetaEditor = () => {
+          if (editingSetIdx === null || !onUpdateSetMeta) return;
+          const payload = {
+            opponentName: editDraft.opponentName.trim(),
+            starters: editDraft.starters.trim(),
+            libero: editDraft.libero.trim(),
+            substitutes: editDraft.substitutes.trim(),
+            memo: editDraft.memo.trim(),
+          };
+          if (!sets[editingSetIdx]) {
+            const ownRaw = String(editDraft.ownScore ?? '').trim();
+            const oppRaw = String(editDraft.oppScore ?? '').trim();
+            payload.ownScore = ownRaw === '' ? '' : Math.max(0, parseInt(ownRaw, 10) || 0);
+            payload.oppScore = oppRaw === '' ? '' : Math.max(0, parseInt(oppRaw, 10) || 0);
+          }
+          onUpdateSetMeta(editingSetIdx, payload);
+          setEditingSetIdx(null);
+        };
+
+        const handleAddSetClick = () => {
+          const nextIdx = totalSetCount;
+          if (onAddSet) {
+            onAddSet(nextIdx);
+          }
+          if (activeSelectedSetIndices !== null) {
+            setActiveSelectedSetIndices([...new Set([...effectiveSelectedSetIndices, nextIdx])].sort((a, b) => a - b));
+          }
+          setEditDraft({ opponentName: '', starters: '', libero: '', substitutes: '', memo: '', ownScore: '', oppScore: '' });
+          setEditingSetIdx(nextIdx);
+          setShowSetMetaPanel(true);
+        };
 
         const filteredRallyLogs = useMemo(() => {
-          return selectedSetFilter === 'all'
-            ? rallyLogs
-            : rallyLogs.filter((log) => log.setIndex === selectedSetFilter);
-        }, [rallyLogs, selectedSetFilter]);
+          if (activeSelectedSetIndices === null) return rallyLogs;
+          const allowed = new Set(effectiveSelectedSetIndices);
+          return rallyLogs.filter((log) => allowed.has(typeof log.setIndex === 'number' ? log.setIndex : 0));
+        }, [rallyLogs, activeSelectedSetIndices, effectiveSelectedSetIndices]);
 
         const recordedStats = useMemo(() => {
           return calculateRecordedStats(filteredRallyLogs, squadRoster);
@@ -1863,9 +2506,11 @@
             ownScore,
             oppScore,
             matchStatus,
-            selectedSetFilter,
+            selectedSetFilter: isAllSetsSelected ? 'all' : (effectiveSelectedSetIndices.length === 1 ? effectiveSelectedSetIndices[0] : 'all'),
+            selectedSetIndices: activeSelectedSetIndices === null ? null : effectiveSelectedSetIndices,
+            setMetaByIndex,
           });
-        }, [filteredRallyLogs, squadRoster, sets, currentSetIndex, ownScore, oppScore, matchStatus, selectedSetFilter]);
+        }, [filteredRallyLogs, squadRoster, sets, currentSetIndex, ownScore, oppScore, matchStatus, isAllSetsSelected, activeSelectedSetIndices, effectiveSelectedSetIndices, setMetaByIndex]);
 
         const calculateAnalysis = () => {
           const scoringLogs = advanced.scoringLogs;
@@ -1926,6 +2571,9 @@
               breakCount,
               ownServeCount: ownServeRallies.length,
               breakRate,
+              serveEffCount: recordedStats.team.serveAce + recordedStats.team.serveEff,
+              serveAceCount: recordedStats.team.serveAce,
+              serveEfficacyRate: recordedStats.team.serveEfficacyRate,
               serveErrCount: recordedStats.team.serveErr,
               serveTotalCount: recordedStats.team.totalServes,
               serveErrorRate,
@@ -1987,52 +2635,72 @@
         };
 
         const handleCopyToClipboard = () => {
-          const filterTitle = selectedSetFilter === 'all' ? '全セット通算' : `第 ${selectedSetFilter + 1} セット`;
+          const pointPatLines = advanced.pointPatterns.map((p) =>
+            `  ${p.label}: ${p.count}点 / ${formatRate(p.rate, p.count, p.total, '点')}`
+          ).join('\n');
+          const lossPatLines = advanced.lossPatterns.map((p) =>
+            `  ${p.label}: ${p.count}点 / ${formatRate(p.rate, p.count, p.total, '点')}`
+          ).join('\n');
           const rotLines = advanced.rotationStats.map((r) =>
-            `  R${r.rotation}${r.isWeak ? ' [弱点]' : ''}: SO ${formatRate(r.sideoutRate, r.sideoutsWon, r.oppServeTotal, '回')} / BRK ${formatRate(r.breakRate, r.breaksWon, r.ownServeTotal, '回')} / 得点${r.points}・失点${r.losses}`
+            `  R${r.rotation}${r.isWorstDiff ? ' [得失点差ワースト]' : ''}${r.isLowestSideout ? ' [SO最低]' : ''}: SO ${formatRate(r.sideoutRate, r.sideoutsWon, r.oppServeTotal, '回')} / BRK ${formatRate(r.breakRate, r.breaksWon, r.ownServeTotal, '回')} / 得点${r.points}・失点${r.losses} (差${r.diff >= 0 ? `+${r.diff}` : r.diff}) / レセプ失点${r.receptionErrors} / サーブミス${r.serveErrors}`
           ).join('\n');
           const recLines = advanced.receptionQualityStats.map((g) =>
-            `  ${g.grade}: ${g.count}本 | 決定率${formatRate(g.spikeKillRate, g.spikeKills, g.spikeAttempts, '本')} | スパイクミス率${formatRate(g.spikeErrorRate, g.spikeErrors, g.spikeAttempts, '本')} | 得点率${formatRate(g.pointRate, g.points, g.count, '回')}${g.grade === 'ミス' ? ` (直接失点${g.directLosses}点)` : ''}`
+            `  ${g.grade}: ${g.count}本 | 得点率${formatRate(g.pointRate, g.points, g.count, '回')} | 初回決定率${formatRate(g.firstSpikeKillRate, g.firstSpikeKills, g.firstSpikeAttempts, '本')} | ミス率${formatRate(g.spikeErrorRate, g.spikeErrors, g.spikeAttempts, '本')} | 失点率${formatRate(g.lossRate, g.losses, g.count, '回')}`
           ).join('\n');
+          const srvLines = advanced.serveQualityStats.map((s) =>
+            `  ${s.label}: ${s.count}本 | 得点率${formatRate(s.pointRate, s.points, s.count, '回')} | 連続得点つながり${s.streakCount}件`
+          ).join('\n');
+          const commentLines = advanced.autoComments.map((c) => `  ・[${c.category}] ${c.text}`).join('\n');
           const lossStreakText = advanced.lossStreaks.length > 0
-            ? advanced.lossStreaks.map((s) => `  ・第${s.setIndex + 1}セット ${s.length}連続失点 (R${s.rotationStart ?? '?'} / きっかけ:${s.triggerReason} / ${s.scoreRange})`).join('\n')
+            ? advanced.lossStreaks.map((s) => `  ・第${s.setIndex + 1}セット ${s.length}連続失点 (R${s.rotationStart ?? '?'} / 起点:${s.triggerPatternLabel}・${s.triggerReason} / ${s.scoreRange})`).join('\n')
             : '  ・3連続以上の失点なし';
-          const serveStreakText = advanced.serveBreakStreaks.length > 0
-            ? advanced.serveBreakStreaks.slice(0, 5).map((s) => `  ・第${s.setIndex + 1}セット ${s.serverNumber ? `#${s.serverNumber} ` : ''}${s.serverName}: ${s.count}連続得点 (${s.scoreRange})`).join('\n')
-            : '  ・2連続以上のブレイク記録なし';
+          const pointStreak3Text = advanced.pointStreaks3.length > 0
+            ? advanced.pointStreaks3.map((s) => `  ・第${s.setIndex + 1}セット ${s.length}連続得点 (R${s.rotationStart ?? '?'} / サーバー:${s.servers.length > 0 ? s.servers.join('・') : 'なし'} / ${s.scoreRange})`).join('\n')
+            : '  ・3連続以上の得点なし';
           const playerLines = calculatedPlayerStats
             .filter((p) => p.totalActions > 0 || p.blockPoints > 0 || p.blockTouches > 0 || p.digs > 0)
             .map((p) =>
               `#${p.number} ${p.name} (${p.position})${p.isLowSampleOverall ? ' [本数不足]' : ''}:
   - 貢献: +${p.scoreContribution} / 失点関与: -${p.lossInvolvement} / 差し引き: ${p.netContribution >= 0 ? '+' : ''}${p.netContribution}
-  - サーブ: 効果率${formatRate(p.serveEfficacy, p.serveAce + p.serveEff, p.totalServes)}${p.isLowSampleServe ? '[参考値]' : ''} / ミス率${formatRate(p.serveErrorRate, p.serveErr, p.totalServes)}
+  - サーブ: 効果率${formatRate(p.serveEfficacy, p.serveAce + p.serveEff, p.totalServes)}${p.isLowSampleServe ? '[参考・本数不足]' : ''} / エラー率${formatRate(p.serveErrorRate, p.serveErr, p.totalServes)}
   - スパイク: 決定率${formatRate(p.spikeKillRate, p.spikePoints, p.totalSpikes)}${p.isLowSampleSpike ? '[参考値]' : ''} / ミス率${formatRate(p.spikeErrorRate, p.spikeErrors + p.spikeBlocked, p.totalSpikes)}
   - レセプション: 効果率${p.receptionRate.toFixed(0)}%（受数${p.totalReceptions}本）${p.isLowSampleReception ? '[参考値]' : ''} / ミス率${formatRate(p.receptionErrorRate, p.receptionErr, p.totalReceptions)}
   - 守備: ブロック得点${p.blockPoints} / ブロックタッチ${p.blockTouches} / ディグ成功${p.digs}`
             ).join('\n');
 
           const text = `【バレーボール試合分析 レポート】
-対戦相手: ${opponentName || '練習試合'} (${filterTitle})
+集計対象: ${selectionSummaryLabel}
 試合スタッツ:
 ・サイドアウト率 (SO%): ${formatRate(stats.sideoutRate, stats.sideoutCount, stats.oppServeCount, '回')}
 ・ブレイク率 (BRK%): ${formatRate(stats.breakRate, stats.breakCount, stats.ownServeCount, '回')}
+・サーブ効果率: ${stats.serveTotalCount > 0 ? stats.serveEfficacyRate.toFixed(0) : '0'}%（${stats.serveEffCount}/${stats.serveTotalCount}本・記録済みのみ、未記録${advanced.dataWarnings.missingServeTotalCount}件）
 ・サーブエラー率: ${stats.serveTotalCount > 0 ? stats.serveErrorRate.toFixed(0) : '0'}%（${stats.serveErrCount}/${stats.serveTotalCount}本・記録済みのみ、未記録${advanced.dataWarnings.missingServeTotalCount}件）
 ・スパイク決定率: ${formatRate(stats.spikeSuccessRate, stats.spikePointCount, stats.spikeTotalCount, '本')}
 ・レシーブ失点率: ${stats.receptionTotalCount > 0 ? stats.receptionErrorRate.toFixed(0) : '0'}%（${stats.receptionErrCount}/${stats.receptionTotalCount}本・記録済みのみ、未記録${advanced.dataWarnings.missingReceptionTotalCount}件）
-・個人表合計とチーム分母の一致: ${advanced.denominatorCheck.allMatched ? '一致' : '不一致あり'}（サーブ ${advanced.denominatorCheck.serve.playerSum}/${advanced.denominatorCheck.serve.teamDenom}・レセプ ${advanced.denominatorCheck.reception.playerSum}/${advanced.denominatorCheck.reception.teamDenom}・スパイク ${advanced.denominatorCheck.spike.playerSum}/${advanced.denominatorCheck.spike.teamDenom}）
 
-■ ローテーション別分析${advanced.excludedNoRotationCount > 0 ? `（ローテ未記録除外: ${advanced.excludedNoRotationCount}件）` : ''}:
+■ 自動分析コメント:
+${commentLines}
+
+■ 得点パターン分析 (合計 ${advanced.pointPatternSum}/${advanced.totalScoringPoints}点):
+${pointPatLines}
+
+■ 失点パターン分析 (合計 ${advanced.lossPatternSum}/${advanced.totalScoringLosses}点):
+${lossPatLines}
+
+■ ローテーション別の型${advanced.excludedNoRotationCount > 0 ? `（ローテ未記録除外: ${advanced.excludedNoRotationCount}件）` : ''}:
 ${rotLines}
 
-■ レセプションの質と攻撃の関係:
+■ レシーブ品質から攻撃までの流れ（未記録除外 ${advanced.dataWarnings.missingReceptionTotalCount}件）:
 ${recLines}
-まとめ: ${advanced.receptionSummaryText}
 
-■ 連続失点(3点以上):
+■ サーブ評価から得点までの流れ（未記録除外 ${advanced.dataWarnings.missingServeTotalCount}件）:
+${srvLines}
+
+■ 3点以上の連続失点 (${advanced.lossStreaks.length}回 / 最大${advanced.maxLossStreak}連続):
 ${lossStreakText}
 
-■ 自チーム連続得点(サーブ時ブレイク):
-${serveStreakText}
+■ 3点以上の連続得点 (${advanced.pointStreaks3.length}回 / 最大${advanced.maxPointStreak3}連続):
+${pointStreak3Text}
 
 ■ 個人スタッツ記録:
 ${playerLines}
@@ -2059,8 +2727,6 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           }
         };
 
-        const totalSetCount = Math.max(sets.length, currentSetIndex + 1);
-        const setTabs = Array.from({ length: totalSetCount }, (_, idx) => idx);
         const displayPlayers = calculatedPlayerStats;
         const { dataWarnings } = advanced;
         const hasAnyDataWarning =
@@ -2069,110 +2735,464 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           dataWarnings.missingReceptionTotalCount > 0 ||
           dataWarnings.excludedNoRotationCount > 0;
 
+        const isLowFilterSample = (activeSelectedSetIndices !== null && effectiveSelectedSetIndices.length <= 1) || advanced.scoringLogs.length < 20;
+
         return (
           <div id="practice-suggestions-view" className="space-y-6">
-            <div className="print-only-header mb-6 pb-4 border-b-2 border-slate-900">
-              <div className="flex justify-between items-start">
+            <div className="print-only-header mb-4 pb-3 border-b-2 border-slate-900">
+              <div className="flex justify-between items-start gap-4">
                 <div>
-                  <h1 className="text-2xl font-black text-slate-900">バレーボール試合スタッツ＆戦術分析レポート</h1>
-                  <p className="text-xs text-slate-600 font-bold mt-1">
-                    対戦相手: {opponentName || '練習試合'} | 日時: {new Date().toLocaleString('ja-JP')} | 分析対象: {selectedSetFilter === 'all' ? '全セット通算' : `第 ${selectedSetFilter + 1} セット`}
+                  <h1 className="text-xl font-black text-slate-900">バレーボール試合スタッツ＆戦術分析レポート</h1>
+                  <p className="text-xs text-slate-700 font-bold mt-1">
+                    集計対象：{selectionSummaryLabel} | 出力日時：{new Date().toLocaleString('ja-JP')}
                   </p>
+                  {isLowFilterSample && (
+                    <p className="text-[10px] text-amber-800 font-bold mt-0.5">
+                      ※対象データが少ないため参考値です（記録ラリー数: {advanced.scoringLogs.length}件）
+                    </p>
+                  )}
                 </div>
-                <div className="text-right">
-                  <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-3 py-1 rounded border border-slate-300">
-                    {sets.length > 0 ? `セットカウント ${sets.filter((s) => s.ownScore > s.oppScore).length} - ${sets.filter((s) => s.oppScore > s.ownScore).length}` : '試合進行中'}
+                <div className="text-right shrink-0">
+                  <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded border border-slate-300">
+                    {(() => {
+                      const scoredSets = allSetIndices
+                        .map((idx) => getEffectiveSetScore(idx, sets, setMetaByIndex))
+                        .filter(Boolean);
+                      if (scoredSets.length === 0) return '試合進行中';
+                      const wins = scoredSets.filter((s) => s.ownScore > s.oppScore).length;
+                      const losses = scoredSets.filter((s) => s.oppScore > s.ownScore).length;
+                      return `セットカウント ${wins} - ${losses}`;
+                    })()}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="bg-[#1E293B] border border-white/10 p-3.5 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xl no-print">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 mr-1 text-slate-300">
+            {/* Set Selection Filter & Export Toolbar */}
+            <div className="bg-[#1E293B] border border-white/10 p-4 rounded-2xl space-y-3 shadow-xl no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-white">
                   <Filter className="w-4 h-4 text-blue-400" />
-                  <span className="text-xs font-bold">集計対象:</span>
+                  <span>集計対象：{selectionSummaryLabel}</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    id="filter-all-sets-btn"
-                    onClick={() => setSelectedSetFilter('all')}
-                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
-                      selectedSetFilter === 'all'
-                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
-                        : 'bg-[#0F172A] text-slate-400 hover:text-slate-200 border border-white/5'
-                    }`}
+                    id="download-pdf-report-btn"
+                    onClick={triggerPDFDownload}
+                    className="flex items-center gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-3.5 rounded-xl shadow-md transition-all cursor-pointer"
+                    title="分析レポートをPDF保存または印刷します"
                   >
-                    全セット通算
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>PDFでダウンロード</span>
                   </button>
-                  {setTabs.map((setIdx) => {
-                    const setScore = sets[setIdx];
-                    return (
-                      <button
-                        key={setIdx}
-                        id={`filter-set-${setIdx + 1}-btn`}
-                        onClick={() => setSelectedSetFilter(setIdx)}
-                        className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
-                          selectedSetFilter === setIdx
-                            ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
-                            : 'bg-[#0F172A] text-slate-400 hover:text-slate-200 border border-white/5'
-                        }`}
-                      >
-                        第 {setIdx + 1} セット {setScore ? `(${setScore.ownScore}-${setScore.oppScore})` : ''}
-                      </button>
-                    );
-                  })}
+
+                  {onExportSpreadsheet && (
+                    <button
+                      id="download-spreadsheet-csv-btn"
+                      onClick={onExportSpreadsheet}
+                      className="flex items-center gap-1.5 text-xs bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-bold py-2 px-3.5 rounded-xl transition-all cursor-pointer"
+                      title="選択中のセットのデータをCSVダウンロード"
+                    >
+                      <Download className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>スプレッドシート用CSV</span>
+                    </button>
+                  )}
+
+                  <button
+                    id="copy-text-report-btn"
+                    onClick={handleCopyToClipboard}
+                    className="flex items-center gap-1.5 text-xs bg-[#0F172A] hover:bg-slate-800 text-slate-300 border border-white/5 font-bold py-2 px-3.5 rounded-xl transition-all cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>コピー完了！</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clipboard className="w-3.5 h-3.5" />
+                        <span>テキストコピー</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/5">
                 <button
-                  id="download-pdf-report-btn"
-                  onClick={triggerPDFDownload}
-                  className="flex items-center gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-3.5 rounded-xl shadow-md transition-all cursor-pointer"
-                  title="分析レポートをPDF保存または印刷します"
+                  id="filter-all-sets-btn"
+                  type="button"
+                  onClick={() => setActiveSelectedSetIndices(null)}
+                  className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
+                    activeSelectedSetIndices === null
+                      ? 'bg-blue-600 text-white shadow'
+                      : 'bg-[#0F172A] text-slate-300 hover:text-white border border-white/10'
+                  }`}
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>PDFでダウンロード</span>
+                  全選択
                 </button>
-
-                {onExportSpreadsheet && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSelectedSetIndices([])}
+                  className="px-2.5 py-1 rounded-lg font-bold text-[11px] bg-[#0F172A] text-slate-300 hover:text-white border border-white/10 transition-all cursor-pointer"
+                >
+                  全解除
+                </button>
+                <span className="text-slate-600 text-xs px-1">|</span>
+                {allSetIndices.map((setIdx) => {
+                  const isChecked = activeSelectedSetIndices === null || effectiveSelectedSetIndices.includes(setIdx);
+                  const setScore = getEffectiveSetScore(setIdx, sets, setMetaByIndex);
+                  const isLiveCurrent = (!setScore || setScore.fromMeta) && setIdx === currentSetIndex && matchStatus === 'live' && (ownScore > 0 || oppScore > 0);
+                  const scoreText = isLiveCurrent
+                    ? `(${ownScore}-${oppScore}*)`
+                    : setScore
+                      ? `(${setScore.ownScore}-${setScore.oppScore})`
+                      : '';
+                  const meta = getMergedSetMeta(setIdx);
+                  return (
+                    <label
+                      key={setIdx}
+                      id={`filter-set-${setIdx + 1}-btn`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold text-[11px] border transition-all cursor-pointer select-none ${
+                        isChecked
+                          ? 'bg-blue-600/25 border-blue-500/50 text-white'
+                          : 'bg-[#0F172A] border-white/10 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSetIndex(setIdx)}
+                        className="accent-blue-500 w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>第{setIdx + 1}S {scoreText}</span>
+                      {meta.opponentName && <span className="text-[10px] text-cyan-300 font-normal truncate max-w-[60px]">{meta.opponentName}</span>}
+                    </label>
+                  );
+                })}
+                {onAddSet && (
                   <button
-                    id="download-spreadsheet-csv-btn"
-                    onClick={onExportSpreadsheet}
-                    className="flex items-center gap-1.5 text-xs bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-bold py-2 px-3.5 rounded-xl transition-all cursor-pointer"
-                    title="スプレッドシートやExcelで開けるCSVファイルをダウンロード"
+                    id="add-set-btn"
+                    type="button"
+                    onClick={handleAddSetClick}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-[11px] bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40 transition-all cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>スプレッドシート用CSV</span>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>セットを追加</span>
                   </button>
                 )}
+              </div>
 
-                <button
-                  id="copy-text-report-btn"
-                  onClick={handleCopyToClipboard}
-                  className="flex items-center gap-1.5 text-xs bg-[#0F172A] hover:bg-slate-800 text-slate-300 border border-white/5 font-bold py-2 px-3.5 rounded-xl transition-all cursor-pointer"
-                >
-                  {copied ? (
+              {(distinctOpponents.length > 0 || distinctMemos.length > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                  {distinctOpponents.length > 0 && (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>コピー完了！</span>
-                    </>
-                  ) : (
-                    <>
-                      <Clipboard className="w-3.5 h-3.5" />
-                      <span>テキストコピー</span>
+                      <span className="text-slate-400 font-bold mr-1">相手別:</span>
+                      {distinctOpponents.map((opp) => (
+                        <button
+                          key={opp}
+                          type="button"
+                          onClick={() => selectOnlyOpponent(opp)}
+                          className="px-2 py-0.5 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 font-bold cursor-pointer"
+                        >
+                          {opp}
+                        </button>
+                      ))}
                     </>
                   )}
+                  {distinctMemos.length > 0 && (
+                    <>
+                      <span className="text-slate-400 font-bold ml-2 mr-1">構成・メモ別:</span>
+                      {distinctMemos.map((memo) => (
+                        <button
+                          key={memo}
+                          type="button"
+                          onClick={() => selectOnlyMemo(memo)}
+                          className="px-2 py-0.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-200 font-bold cursor-pointer"
+                        >
+                          {memo}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
+                <button
+                  type="button"
+                  onClick={() => setShowSetMetaPanel((prev) => !prev)}
+                  className="text-[11px] font-bold text-slate-300 hover:text-white bg-[#0F172A] px-3 py-1 rounded-lg border border-white/10 cursor-pointer"
+                >
+                  {showSetMetaPanel ? '▲ セット別情報・メンバー構成を閉じる' : '▼ セット別の相手チーム・メンバー構成・メモを確認／編集'}
                 </button>
+                {isLowFilterSample && (
+                  <span className="text-[11px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-lg">
+                    対象データが少ないため参考値です（ラリー{advanced.scoringLogs.length}件）
+                  </span>
+                )}
+              </div>
+
+              {showSetMetaPanel && (
+                <div className="space-y-2.5 pt-2">
+                  <div className="overflow-x-auto rounded-xl border border-white/10">
+                    <table className="w-full text-left text-[11px] text-slate-300">
+                      <thead className="bg-[#0F172A] text-slate-400 font-bold border-b border-white/10">
+                        <tr>
+                          <th className="py-2 px-2.5">セット</th>
+                          <th className="py-2 px-2.5 text-center">スコア</th>
+                          <th className="py-2 px-2.5">相手チーム</th>
+                          <th className="py-2 px-2.5">スターティング</th>
+                          <th className="py-2 px-2.5">リベロ</th>
+                          <th className="py-2 px-2.5">主な交代</th>
+                          <th className="py-2 px-2.5">メモ</th>
+                          <th className="py-2 px-2.5 text-center">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {allSetIndices.map((idx) => {
+                          const baseSet = sets[idx];
+                          const effScore = getEffectiveSetScore(idx, sets, setMetaByIndex);
+                          const isLiveCur = !baseSet && idx === currentSetIndex && matchStatus === 'live';
+                          const scoreDisplay = baseSet
+                            ? `${baseSet.ownScore}-${baseSet.oppScore}`
+                            : isLiveCur
+                              ? `${ownScore}-${oppScore} (進行中)`
+                              : effScore
+                                ? `${effScore.ownScore}-${effScore.oppScore}`
+                                : '未記録';
+                          const m = getMergedSetMeta(idx);
+                          return (
+                            <tr key={idx} className="hover:bg-white/[0.02]">
+                              <td className="py-2 px-2.5 font-bold text-white whitespace-nowrap">第{idx + 1}セット</td>
+                              <td className="py-2 px-2.5 text-center font-mono whitespace-nowrap">{scoreDisplay}</td>
+                              <td className="py-2 px-2.5">{m.opponentName || <span className="text-slate-600">-</span>}</td>
+                              <td className="py-2 px-2.5 max-w-[160px] truncate">{m.starters || <span className="text-slate-600">-</span>}</td>
+                              <td className="py-2 px-2.5">{m.libero || <span className="text-slate-600">-</span>}</td>
+                              <td className="py-2 px-2.5">{m.substitutes || <span className="text-slate-600">-</span>}</td>
+                              <td className="py-2 px-2.5">{m.memo || <span className="text-slate-600">-</span>}</td>
+                              <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {onUpdateSetMeta && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openSetMetaEditor(idx)}
+                                      className="px-2 py-0.5 rounded bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 font-bold cursor-pointer"
+                                    >
+                                      編集
+                                    </button>
+                                  )}
+                                  {!baseSet && onStartRecordingSet && (
+                                    isLiveCur ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                                        記録中
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => onStartRecordingSet(idx)}
+                                        className="px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 font-bold cursor-pointer"
+                                      >
+                                        記録
+                                      </button>
+                                    )
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {editingSetIdx !== null && (
+                    <div className="bg-[#0F172A] border border-blue-500/40 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-black text-blue-300">第{editingSetIdx + 1}セットの情報を編集</span>
+                        {currentCourtSnapshot && (
+                          <button
+                            type="button"
+                            onClick={() => setEditDraft((prev) => ({
+                              ...prev,
+                              opponentName: prev.opponentName || opponentName || '',
+                              starters: currentCourtSnapshot.starters || prev.starters,
+                              libero: currentCourtSnapshot.libero || prev.libero,
+                            }))}
+                            className="text-[10px] font-bold text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            現在のコートメンバーを反映
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-slate-400 font-bold block">相手チーム名</span>
+                          <input
+                            type="text"
+                            value={editDraft.opponentName}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, opponentName: e.target.value }))}
+                            placeholder="例：末広中"
+                            className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-slate-400 font-bold block">リベロ</span>
+                          <input
+                            type="text"
+                            value={editDraft.libero}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, libero: e.target.value }))}
+                            placeholder="例：#8 かおり"
+                            className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-slate-400 font-bold block">主な交代選手</span>
+                          <input
+                            type="text"
+                            value={editDraft.substitutes}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, substitutes: e.target.value }))}
+                            placeholder="例：#14 しおり、#15 ももえ"
+                            className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
+                          />
+                        </label>
+                        <label className="space-y-1 sm:col-span-2">
+                          <span className="text-[10px] text-slate-400 font-bold block">スターティングメンバー</span>
+                          <input
+                            type="text"
+                            value={editDraft.starters}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, starters: e.target.value }))}
+                            placeholder="例：P1さくら / P2ソフィア / P3ゆめ / P4ゆりか / P5らん / P6さわ"
+                            className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-slate-400 font-bold block">メモ</span>
+                          <input
+                            type="text"
+                            value={editDraft.memo}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, memo: e.target.value }))}
+                            placeholder="例：1年生中心、主力メンバー、県大会上位"
+                            className="w-full bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500"
+                          />
+                        </label>
+                        {!sets[editingSetIdx] && (
+                          <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+                            <span className="text-[10px] text-slate-400 font-bold block">スコア（任意・手動入力／未入力のままライブ記録も可能）</span>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min="0"
+                                value={editDraft.ownScore}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, ownScore: e.target.value }))}
+                                placeholder="自チーム"
+                                className="w-28 bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white font-mono outline-none focus:border-blue-500"
+                              />
+                              <span className="text-slate-400 font-bold">-</span>
+                              <input
+                                type="number"
+                                min="0"
+                                value={editDraft.oppScore}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, oppScore: e.target.value }))}
+                                placeholder="相手"
+                                className="w-28 bg-[#1E293B] border border-white/10 rounded-lg px-2.5 py-1.5 text-white font-mono outline-none focus:border-blue-500"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingSetIdx(null)}
+                          className="px-3 py-1 rounded-lg text-xs font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                        >
+                          キャンセル
+                        </button>
+                        <button
+                          type="button"
+                          onClick={saveSetMetaEditor}
+                          className="px-3.5 py-1 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 cursor-pointer"
+                        >
+                          保存
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Active filter & set metadata summary */}
+            <div className="bg-[#1E293B]/80 border border-blue-500/25 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs page-break-inside-avoid">
+              <div className="font-bold text-slate-100">
+                集計対象：<span className="text-blue-300">{selectionSummaryLabel}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-300">
+                <span>得点 {advanced.totalScoringPoints} / 失点 {advanced.totalScoringLosses}（計{advanced.scoringLogs.length}ラリー）</span>
+                {isLowFilterSample && (
+                  <span className="text-amber-300 font-sans font-bold">※対象データが少ないため参考値です</span>
+                )}
               </div>
             </div>
+
+            {effectiveSelectedSetIndices.length > 0 && (
+              totalSetCount > 6 || effectiveSelectedSetIndices.some((i) => {
+                const m = getMergedSetMeta(i);
+                return m.opponentName || m.starters || m.libero || m.substitutes || m.memo || hasStoredSetScore(setMetaByIndex[i]);
+              })
+            ) && (
+              <div className="print-only-block page-break-inside-avoid border border-slate-300 rounded-lg overflow-hidden">
+                <div className="bg-slate-100 px-3 py-1 text-[10px] font-bold text-slate-800 border-b border-slate-300">
+                  対象セット別スコア・メンバー構成
+                </div>
+                <table className="w-full text-left text-[9.5px] text-slate-800">
+                  <thead className="bg-slate-50 border-b border-slate-200 font-bold">
+                    <tr>
+                      <th className="py-1 px-2">セット</th>
+                      <th className="py-1 px-2 text-center">スコア</th>
+                      <th className="py-1 px-2">相手</th>
+                      <th className="py-1 px-2">スターティング</th>
+                      <th className="py-1 px-2">リベロ</th>
+                      <th className="py-1 px-2">主な交代</th>
+                      <th className="py-1 px-2">メモ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {effectiveSelectedSetIndices.map((idx) => {
+                      const baseSet = sets[idx];
+                      const effScore = getEffectiveSetScore(idx, sets, setMetaByIndex);
+                      const isLiveCur = !baseSet && idx === currentSetIndex && matchStatus === 'live';
+                      const scoreText = baseSet
+                        ? `${baseSet.ownScore}-${baseSet.oppScore}`
+                        : isLiveCur
+                          ? `${ownScore}-${oppScore}*`
+                          : effScore
+                            ? `${effScore.ownScore}-${effScore.oppScore}`
+                            : '-';
+                      const m = getMergedSetMeta(idx);
+                      return (
+                        <tr key={idx}>
+                          <td className="py-1 px-2 font-bold whitespace-nowrap">第{idx + 1}S</td>
+                          <td className="py-1 px-2 text-center font-mono whitespace-nowrap">{scoreText}</td>
+                          <td className="py-1 px-2">{m.opponentName || '-'}</td>
+                          <td className="py-1 px-2">{m.starters || '-'}</td>
+                          <td className="py-1 px-2">{m.libero || '-'}</td>
+                          <td className="py-1 px-2">{m.substitutes || '-'}</td>
+                          <td className="py-1 px-2">{m.memo || '-'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             <div id="team-stats-summary-section" className="space-y-2 page-break-inside-avoid">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-2">
                   <BarChart2 className="w-4 h-4 text-blue-400" />
-                  <span>チーム全体スタッツサマリー ({selectedSetFilter === 'all' ? '試合通算' : `第 ${selectedSetFilter + 1} セット`})</span>
+                  <span>チーム全体スタッツサマリー ({selectionSummaryLabel})</span>
                 </h3>
                 <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold flex items-center gap-1 no-print">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -2180,7 +3200,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 print-summary-grid gap-3 items-stretch">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 print-summary-grid gap-2.5 items-stretch">
                 {[
                   {
                     label: 'サイドアウト率',
@@ -2198,6 +3218,15 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                     scopeLine: '自サーブ全ラリー基準',
                     unrecordedLine: null,
                     type: 'brk',
+                    suffix: '%',
+                  },
+                  {
+                    label: 'サーブ効果率',
+                    value: stats.serveEfficacyRate,
+                    countLine: `${stats.serveEffCount}/${stats.serveTotalCount}本`,
+                    scopeLine: '記録済みのみ',
+                    unrecordedLine: `未記録 ${dataWarnings.missingServeTotalCount}件（全${dataWarnings.ownServeRallyCount}回中）`,
+                    type: 'srvEff',
                     suffix: '%',
                   },
                   {
@@ -2228,7 +3257,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                     suffix: '%',
                   }
                 ].map((item) => {
-                  const grade = getGrade(item.value, item.type);
+                  const grade = item.type === 'srvEff'
+                    ? (item.value >= 25 ? { label: 'A', bg: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' } : item.value >= 15 ? { label: 'B', bg: 'bg-amber-500/10 text-amber-400 border-amber-500/20' } : { label: 'C', bg: 'bg-red-500/10 text-red-400 border-red-500/20' })
+                    : getGrade(item.value, item.type);
                   const isRecordedRate = item.scopeLine === '記録済みのみ';
                   return (
                     <div
@@ -2335,72 +3366,194 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               </div>
             )}
 
-            {/* 1. Rotation-by-rotation Analysis */}
+            {/* Auto Analysis Comments */}
+            <div className="bg-[#1E293B] border border-cyan-500/25 rounded-3xl p-5 md:p-6 shadow-xl space-y-3 page-break-inside-avoid">
+              <div className="border-b border-white/5 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-cyan-400" />
+                  <span>自動分析コメント（点の取り方・落とし方の要約）</span>
+                </h3>
+                <span className="text-[10px] text-slate-400">根拠となる件数・割合を表示（少数は参考扱い）</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {advanced.autoComments.map((c, idx) => (
+                  <div key={idx} className={`bg-[#0F172A] border rounded-xl p-3 space-y-1 ${c.isRef ? 'border-amber-500/25' : 'border-white/10'}`}>
+                    <div className="text-[10px] font-bold text-cyan-300 flex items-center justify-between">
+                      <span>{c.category}</span>
+                      {c.isRef && <span className="text-amber-300">参考</span>}
+                    </div>
+                    <p className="text-xs text-slate-200 leading-relaxed">{c.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 2 & 3. Point Pattern & Loss Pattern Analysis */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 page-break-inside-avoid">
+              <div className="bg-[#1E293B] border border-blue-500/25 rounded-3xl p-5 shadow-xl space-y-3">
+                <div className="border-b border-white/5 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-black text-white flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-blue-400" />
+                      <span>得点パターン分析（点数の取り方の型）</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">1ラリーを必ず1つのみに分類（二重計上なし）</p>
+                  </div>
+                  <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                    advanced.pointPatternSum === advanced.totalScoringPoints
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-red-500/10 border-red-500/30 text-red-300'
+                  }`}>
+                    合計 {advanced.pointPatternSum}/{advanced.totalScoringPoints}点 {advanced.pointPatternSum === advanced.totalScoringPoints ? '一致' : '不一致'}
+                  </span>
+                </div>
+                <div className="space-y-3">
+                  {advanced.pointPatterns.map((p) => (
+                    <div key={p.key} className="bg-[#0F172A] border border-white/5 rounded-xl p-3 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                        <span className={`font-black ${p.textColor}`}>{p.label}</span>
+                        <span className="font-mono font-bold text-white">
+                          {p.count}点 / {formatRate(p.rate, p.count, p.total, '点')}
+                        </span>
+                      </div>
+                      <div className="pattern-bar-track w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                        <div className={`h-full ${p.color} transition-all duration-500`} style={{ width: `${Math.min(100, p.rate)}%` }} />
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-400">
+                        <span>主なローテ: <strong className="text-slate-200 font-mono">{p.topRotations.length > 0 ? p.topRotations.map((r) => `R${r.rotation}(${r.count})`).join('・') : '-'}</strong></span>
+                        <span>関係選手: <strong className="text-slate-200">{p.topPlayers.length > 0 ? p.topPlayers.map((pl) => `#${pl.number}${pl.name}(${pl.count})`).join('・') : '-'}</strong></span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-[#1E293B] border border-rose-500/25 rounded-3xl p-5 shadow-xl space-y-3">
+                <div className="border-b border-white/5 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-black text-white flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 text-rose-400" />
+                      <span>失点パターン分析（点数の落とし方の型）</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">1ラリーを必ず1つのみに分類（二重計上なし）</p>
+                  </div>
+                  <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                    advanced.lossPatternSum === advanced.totalScoringLosses
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-red-500/10 border-red-500/30 text-red-300'
+                  }`}>
+                    合計 {advanced.lossPatternSum}/{advanced.totalScoringLosses}点 {advanced.lossPatternSum === advanced.totalScoringLosses ? '一致' : '不一致'}
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {advanced.lossPatterns.map((p) => (
+                    <div key={p.key} className="bg-[#0F172A] border border-white/5 rounded-xl p-2.5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                        <span className={`font-black ${p.textColor}`}>{p.label}</span>
+                        <span className="font-mono font-bold text-white">
+                          {p.count}点 / {formatRate(p.rate, p.count, p.total, '点')}
+                        </span>
+                      </div>
+                      <div className="pattern-bar-track w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+                        <div className={`h-full ${p.color} transition-all duration-500`} style={{ width: `${Math.min(100, p.rate)}%` }} />
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-400">
+                        <span>主なローテ: <strong className="text-slate-200 font-mono">{p.topRotations.length > 0 ? p.topRotations.map((r) => `R${r.rotation}(${r.count})`).join('・') : '-'}</strong></span>
+                        <span>関係選手: <strong className="text-slate-200">{p.topPlayers.length > 0 ? p.topPlayers.map((pl) => `#${pl.number}${pl.name}(${pl.count})`).join('・') : '-'}</strong></span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Rotation-by-rotation Analysis (Enhanced) */}
             <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-3 page-break-inside-avoid">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-3">
                 <div>
                   <h3 className="text-base font-black text-white flex items-center gap-2">
                     <Activity className="w-4 h-4 text-cyan-400" />
-                    <span>ローテーション別分析 (R1〜R6)</span>
+                    <span>ローテーション別の型 (R1〜R6)</span>
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    相手サーブ時の失点が最も多いローテーションを「弱いローテーション」として強調表示します。
+                    得失点差が最も悪いローテと、サイドアウト率が最も低いローテを強調表示します。
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  {advanced.weakRotations.length > 0 && (
-                    <span className="px-2.5 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 font-bold">
-                      弱いローテ: {advanced.weakRotations.map((r) => `R${r}`).join('・')}
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  {advanced.worstDiffRotations.length > 0 && (
+                    <span className="px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 font-bold">
+                      得失点差ワースト: {advanced.worstDiffRotations.map((r) => `R${r}`).join('・')}
                     </span>
                   )}
-                  <span className="px-2.5 py-1 rounded-lg bg-[#0F172A] border border-white/10 text-slate-400 font-mono">
-                    除外件数: {advanced.excludedNoRotationCount}件
+                  {advanced.lowestSideoutRotations.length > 0 && (
+                    <span className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold">
+                      SO率最低: {advanced.lowestSideoutRotations.map((r) => `R${r}`).join('・')}
+                    </span>
+                  )}
+                  <span className="px-2 py-1 rounded-lg bg-[#0F172A] border border-white/10 text-slate-400 font-mono">
+                    除外: {advanced.excludedNoRotationCount}件
                   </span>
                 </div>
               </div>
 
               <div className="overflow-x-auto rounded-2xl border border-white/5">
-                <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="bg-[#0F172A] text-[11px] text-slate-400 font-bold border-b border-white/10">
+                <table className="w-full text-left text-[11px] text-slate-300">
+                  <thead className="bg-[#0F172A] text-[10px] text-slate-400 font-bold border-b border-white/10">
                     <tr>
-                      <th className="py-2.5 px-3">ローテ</th>
-                      <th className="py-2.5 px-3 text-center">サイドアウト率</th>
-                      <th className="py-2.5 px-3 text-center">ブレイク率</th>
-                      <th className="py-2.5 px-3 text-center">得点</th>
-                      <th className="py-2.5 px-3 text-center">失点</th>
-                      <th className="py-2.5 px-3 text-center">相手サーブ失点</th>
-                      <th className="py-2.5 px-3 text-center">判定</th>
+                      <th className="py-2.5 px-2.5">ローテ</th>
+                      <th className="py-2.5 px-2 text-center">サイドアウト率</th>
+                      <th className="py-2.5 px-2 text-center">ブレイク率</th>
+                      <th className="py-2.5 px-2 text-center">得 / 失 / 差</th>
+                      <th className="py-2.5 px-2">最多得点パターン</th>
+                      <th className="py-2.5 px-2">最多失点パターン</th>
+                      <th className="py-2.5 px-2 text-center">レセプ失点</th>
+                      <th className="py-2.5 px-2 text-center">サーブミス</th>
+                      <th className="py-2.5 px-2 text-center">強調</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5 font-mono">
                     {advanced.rotationStats.map((r) => (
-                      <tr key={r.rotation} className={r.isWeak ? 'bg-red-950/25' : 'hover:bg-white/[0.02]'}>
-                        <td className="py-2.5 px-3 font-black text-white">R{r.rotation}</td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={r.oppServeTotal > 0 ? (r.sideoutRate >= 50 ? 'text-emerald-400 font-bold' : r.sideoutRate < 40 ? 'text-red-400 font-bold' : 'text-amber-300 font-bold') : 'text-slate-500'}>
+                      <tr key={r.rotation} className={r.isWorstDiff ? 'bg-red-950/30' : r.isLowestSideout ? 'bg-amber-950/20' : 'hover:bg-white/[0.02]'}>
+                        <td className="py-2.5 px-2.5 font-black text-white whitespace-nowrap">R{r.rotation}</td>
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <span className={r.oppServeTotal > 0 ? (r.isLowestSideout ? 'text-amber-300 font-black' : r.sideoutRate >= 50 ? 'text-emerald-400 font-bold' : r.sideoutRate < 40 ? 'text-red-400 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
                             {formatRate(r.sideoutRate, r.sideoutsWon, r.oppServeTotal, '回')}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-center">
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
                           <span className={r.ownServeTotal > 0 ? (r.breakRate >= 40 ? 'text-cyan-300 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
                             {formatRate(r.breakRate, r.breaksWon, r.ownServeTotal, '回')}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-center text-blue-300 font-bold">{r.points}</td>
-                        <td className="py-2.5 px-3 text-center text-rose-300 font-bold">{r.losses}</td>
-                        <td className="py-2.5 px-3 text-center font-bold">
-                          <span className={r.isWeak ? 'text-red-400' : 'text-slate-300'}>{r.oppServeLosses}</span>
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <span className="text-blue-300 font-bold">{r.points}</span>
+                          <span className="text-slate-500 mx-0.5">/</span>
+                          <span className="text-rose-300 font-bold">{r.losses}</span>
+                          <span className="text-slate-500 mx-0.5">/</span>
+                          <span className={r.diff > 0 ? 'text-emerald-400 font-black' : r.diff < 0 ? 'text-red-400 font-black' : 'text-slate-300'}>
+                            {r.diff > 0 ? `+${r.diff}` : r.diff}
+                          </span>
                         </td>
-                        <td className="py-2.5 px-3 text-center font-sans">
-                          {r.isWeak ? (
-                            <span className="inline-block px-2 py-0.5 rounded bg-red-500/20 border border-red-500/40 text-red-300 text-[10px] font-bold">
-                              弱いローテ
-                            </span>
-                          ) : r.total === 0 ? (
-                            <span className="text-[10px] text-slate-500">記録なし</span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400">-</span>
-                          )}
+                        <td className="py-2.5 px-2 font-sans text-[10px]">
+                          {r.topPointPattern ? `${r.topPointPattern.key}.${r.topPointPattern.label}(${r.topPointPattern.count})` : <span className="text-slate-500">-</span>}
+                        </td>
+                        <td className="py-2.5 px-2 font-sans text-[10px]">
+                          {r.topLossPattern ? `${r.topLossPattern.key}.${r.topLossPattern.label}(${r.topLossPattern.count})` : <span className="text-slate-500">-</span>}
+                        </td>
+                        <td className="py-2.5 px-2 text-center font-bold text-red-300">{r.receptionErrors}</td>
+                        <td className="py-2.5 px-2 text-center font-bold text-rose-300">{r.serveErrors}</td>
+                        <td className="py-2.5 px-2 text-center font-sans whitespace-nowrap">
+                          <div className="flex flex-wrap justify-center gap-1">
+                            {r.isWorstDiff && (
+                              <span className="px-1.5 py-0.5 rounded bg-red-500/20 border border-red-500/40 text-red-300 text-[9px] font-bold">差ワースト</span>
+                            )}
+                            {r.isLowestSideout && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[9px] font-bold">SO最低</span>
+                            )}
+                            {!r.isWorstDiff && !r.isLowestSideout && (
+                              <span className="text-[10px] text-slate-500">{r.total === 0 ? '記録なし' : '-'}</span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -2409,45 +3562,55 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               </div>
             </div>
 
-            {/* 2. Reception Quality vs Attack */}
+            {/* 5. Reception Quality → Attack Flow */}
             <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-3 page-break-inside-avoid">
-              <div className="border-b border-white/5 pb-3">
-                <h3 className="text-base font-black text-white flex items-center gap-2">
-                  <Target className="w-4 h-4 text-emerald-400" />
-                  <span>レセプションの質と攻撃の関係</span>
-                </h3>
-                <p className="text-xs text-slate-300 bg-[#0F172A] border border-white/5 rounded-xl px-3.5 py-2.5 mt-2 leading-relaxed">
-                  {advanced.receptionSummaryText}
-                </p>
+              <div className="border-b border-white/5 pb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-white flex items-center gap-2">
+                    <Target className="w-4 h-4 text-emerald-400" />
+                    <span>レシーブ品質から攻撃までの流れ</span>
+                  </h3>
+                  <p className="text-xs text-slate-300 bg-[#0F172A] border border-white/5 rounded-xl px-3.5 py-2 mt-2 leading-relaxed">
+                    {advanced.receptionSummaryText}
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-lg">
+                  記録済みのみ / 未記録 {dataWarnings.missingReceptionTotalCount}件（全{dataWarnings.oppServeRallyCount}回中）
+                </span>
               </div>
 
               <div className="overflow-x-auto rounded-2xl border border-white/5">
                 <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="bg-[#0F172A] text-[11px] text-slate-400 font-bold border-b border-white/10">
+                  <thead className="bg-[#0F172A] text-[10px] text-slate-400 font-bold border-b border-white/10">
                     <tr>
                       <th className="py-2.5 px-3">評価</th>
-                      <th className="py-2.5 px-3 text-center">本数</th>
-                      <th className="py-2.5 px-3 text-center">スパイク決定率</th>
-                      <th className="py-2.5 px-3 text-center">スパイクミス率（被ブロック含）</th>
-                      <th className="py-2.5 px-3 text-center">ラリー得点率</th>
-                      <th className="py-2.5 px-3 text-center">備考</th>
+                      <th className="py-2.5 px-2 text-center">件数</th>
+                      <th className="py-2.5 px-2 text-center">そのラリーで得点率</th>
+                      <th className="py-2.5 px-2 text-center">初回スパイク決定率</th>
+                      <th className="py-2.5 px-2 text-center">スパイクミス率（被B含）</th>
+                      <th className="py-2.5 px-2 text-center">失点率</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5 font-mono">
                     {advanced.receptionQualityStats.map((g) => (
                       <tr key={g.grade} className={g.grade === 'ミス' ? 'bg-red-950/20' : 'hover:bg-white/[0.02]'}>
                         <td className="py-2.5 px-3 font-black font-sans text-white">{g.grade}</td>
-                        <td className="py-2.5 px-3 text-center font-bold text-white">{g.count}本</td>
-                        <td className="py-2.5 px-3 text-center">
+                        <td className="py-2.5 px-2 text-center font-bold text-white">{g.count}本</td>
+                        <td className="py-2.5 px-2 text-center">
+                          <span className={g.count > 0 ? (g.pointRate >= 50 ? 'text-blue-300 font-bold' : g.grade === 'ミス' ? 'text-red-400 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
+                            {formatRate(g.pointRate, g.points, g.count, '回')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-center">
                           {g.grade === 'ミス' ? (
                             <span className="text-slate-500">-</span>
                           ) : (
-                            <span className={g.spikeAttempts > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
-                              {formatRate(g.spikeKillRate, g.spikeKills, g.spikeAttempts, '本')}
+                            <span className={g.firstSpikeAttempts > 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
+                              {formatRate(g.firstSpikeKillRate, g.firstSpikeKills, g.firstSpikeAttempts, '本')}
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-center">
+                        <td className="py-2.5 px-2 text-center">
                           {g.grade === 'ミス' ? (
                             <span className="text-slate-500">-</span>
                           ) : (
@@ -2456,17 +3619,10 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={g.count > 0 ? (g.pointRate >= 50 ? 'text-blue-300 font-bold' : g.grade === 'ミス' ? 'text-red-400 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
-                            {formatRate(g.pointRate, g.points, g.count, '回')}
+                        <td className="py-2.5 px-2 text-center">
+                          <span className={g.count > 0 ? (g.lossRate >= 50 ? 'text-red-400 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
+                            {formatRate(g.lossRate, g.losses, g.count, '回')}
                           </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-sans text-[11px]">
-                          {g.grade === 'ミス' ? (
-                            <span className="text-red-300 font-bold">直接失点 {g.directLosses}点</span>
-                          ) : (
-                            <span className="text-slate-500">連動スパイク {g.spikeAttempts}本</span>
-                          )}
                         </td>
                       </tr>
                     ))}
@@ -2475,102 +3631,83 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               </div>
             </div>
 
-            {/* 3. Consecutive Losses / Points & Serve Flow */}
+            {/* 6. Serve Evaluation → Point Flow */}
             <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-4 page-break-inside-avoid">
-              <div className="border-b border-white/5 pb-3">
+              <div className="border-b border-white/5 pb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base font-black text-white flex items-center gap-2">
-                  <Flame className="w-4 h-4 text-amber-400" />
-                  <span>連続失点・連続得点・サーブの流れ分析</span>
+                  <Flame className="w-4 h-4 text-blue-400" />
+                  <span>サーブ評価から得点までの流れ</span>
                 </h3>
+                <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-lg">
+                  サーバー・評価記録済みのみ / 未記録 {dataWarnings.missingServeTotalCount}件（全{dataWarnings.ownServeRallyCount}回中）
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-[#0F172A] border border-red-500/20 rounded-2xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-red-400">3点以上の連続失点</span>
-                    <span className="text-xs font-mono font-bold text-red-300 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded">
-                      計 {advanced.lossStreaks.length} 回
-                    </span>
-                  </div>
-                  {advanced.lossStreaks.length === 0 ? (
-                    <div className="text-xs text-slate-400 py-2">3点以上の連続失点は記録されていません。</div>
-                  ) : (
-                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                      {advanced.lossStreaks.map((s, idx) => (
-                        <div key={idx} className="bg-[#1E293B] border border-white/5 rounded-xl p-2.5 text-xs space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-black text-red-300">第{s.setIndex + 1}セット：{s.length}連続失点</span>
-                            <span className="font-mono text-[11px] text-slate-400">{s.scoreRange}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5">
-                            <span>ローテ: <strong className="font-mono text-white">{s.rotations.length > 0 ? s.rotations.map((r) => `R${r}`).join('→') : '未記録'}</strong></span>
-                            <span>きっかけ: <strong className="text-amber-300">{s.triggerReason}</strong></span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="bg-[#0F172A] border border-cyan-500/20 rounded-2xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-cyan-300">自チーム連続得点（サーブ時ブレイク）</span>
-                    <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded">
-                      計 {advanced.serveBreakStreaks.length} 回
-                    </span>
-                  </div>
-                  {advanced.serveBreakStreaks.length === 0 ? (
-                    <div className="text-xs text-slate-400 py-2">自チームサーブ時の2連続以上の得点はまだありません。</div>
-                  ) : (
-                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                      {advanced.serveBreakStreaks.map((s, idx) => (
-                        <div key={idx} className="bg-[#1E293B] border border-white/5 rounded-xl p-2.5 text-xs flex items-center justify-between gap-2">
-                          <div>
-                            <div className="font-bold text-white">
-                              {s.serverNumber ? `#${s.serverNumber} ` : ''}{s.serverName}
-                              <span className="ml-2 font-mono text-cyan-300 font-black">{s.count}連続得点</span>
-                            </div>
-                            <div className="text-[11px] text-slate-400 font-mono">
-                              第{s.setIndex + 1}セット / {s.rotationStart ? `R${s.rotationStart}` : 'ローテ未記録'} / {s.scoreRange}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              <div className="overflow-x-auto rounded-2xl border border-white/5">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-[#0F172A] text-[10px] text-slate-400 font-bold border-b border-white/10">
+                    <tr>
+                      <th className="py-2.5 px-3">サーブ評価</th>
+                      <th className="py-2.5 px-2 text-center">件数</th>
+                      <th className="py-2.5 px-2 text-center">そのラリーで得点率</th>
+                      <th className="py-2.5 px-2 text-center">連続得点につながった件数</th>
+                      <th className="py-2.5 px-2 text-center">失点率</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5 font-mono">
+                    {advanced.serveQualityStats.map((s) => (
+                      <tr key={s.grade} className={s.grade === 'D' ? 'bg-red-950/20' : 'hover:bg-white/[0.02]'}>
+                        <td className="py-2.5 px-3 font-sans font-black text-white">{s.label}</td>
+                        <td className="py-2.5 px-2 text-center font-bold text-white">{s.count}本</td>
+                        <td className="py-2.5 px-2 text-center">
+                          <span className={s.count > 0 ? (s.pointRate >= 50 ? 'text-blue-300 font-bold' : s.grade === 'D' ? 'text-red-400 font-bold' : 'text-slate-200 font-bold') : 'text-slate-500'}>
+                            {formatRate(s.pointRate, s.points, s.count, '回')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-center font-bold text-cyan-300">{s.streakCount}件</td>
+                        <td className="py-2.5 px-2 text-center">
+                          <span className={s.count > 0 ? (s.lossRate >= 50 ? 'text-red-400 font-bold' : 'text-slate-200') : 'text-slate-500'}>
+                            {formatRate(s.lossRate, s.losses, s.count, '回')}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
 
               {serveFlowPlayers.length > 0 && (
                 <div className="space-y-2 pt-1">
-                  <div className="text-xs font-bold text-slate-300">選手別サーブ流れ分析</div>
+                  <div className="text-xs font-bold text-slate-300">サーバー別 効果率・エラー率（serverNumber基準／10本未満は参考・本数不足）</div>
                   <div className="overflow-x-auto rounded-2xl border border-white/5">
                     <table className="w-full text-left text-xs text-slate-300">
-                      <thead className="bg-[#0F172A] text-[11px] text-slate-400 font-bold border-b border-white/10">
+                      <thead className="bg-[#0F172A] text-[10px] text-slate-400 font-bold border-b border-white/10">
                         <tr>
                           <th className="py-2 px-3">サーバー</th>
+                          <th className="py-2 px-2 text-center">効果率 (S+A/全)</th>
+                          <th className="py-2 px-2 text-center">エラー率 (D/全)</th>
                           <th className="py-2 px-2 text-center">最大連続得点</th>
                           <th className="py-2 px-2 text-center">ブレイク率</th>
-                          <th className="py-2 px-2 text-center">サーブミス率</th>
-                          <th className="py-2 px-2 text-center">相手を崩した回数（A）</th>
-                          <th className="py-2 px-2 text-center">崩した後の得点率</th>
+                          <th className="py-2 px-2 text-center">A崩し後得点率</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5 font-mono">
                         {serveFlowPlayers.map((p) => (
                           <tr key={p.number} className="hover:bg-white/[0.02]">
-                            <td className="py-2 px-3 font-sans font-bold text-white">
+                            <td className="py-2 px-3 font-sans font-bold text-white whitespace-nowrap">
                               <span className="font-mono text-blue-400 mr-1.5">#{p.number}</span>{p.name}
-                              {p.isLowSampleServe && <span className="ml-1.5 text-[10px] text-slate-500 font-normal">参考値</span>}
+                              {p.isLowSampleServe && p.totalServes > 0 && <span className="ml-1.5 text-[9px] text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded font-bold">参考・本数不足</span>}
+                            </td>
+                            <td className={`py-2 px-2 text-center ${p.isLowSampleServe ? 'text-slate-400' : 'text-blue-300 font-bold'}`}>
+                              {formatRate(p.serveEfficacy, p.serveAce + p.serveEff, p.totalServes, '本')}
+                            </td>
+                            <td className={`py-2 px-2 text-center ${p.isLowSampleServe ? 'text-slate-400' : p.serveErrorRate > 15 ? 'text-red-400 font-bold' : 'text-slate-200'}`}>
+                              {formatRate(p.serveErrorRate, p.serveErr, p.totalServes, '本')}
                             </td>
                             <td className="py-2 px-2 text-center font-bold text-cyan-300">{p.maxServeStreak}点</td>
                             <td className={`py-2 px-2 text-center ${p.serveRallies < 10 ? 'text-slate-400' : 'text-white font-bold'}`}>
                               {formatRate(p.serveBreakRate, p.serveBreaks, p.serveRallies, '回')}
                             </td>
-                            <td className={`py-2 px-2 text-center ${p.isLowSampleServe ? 'text-slate-400' : p.serveErrorRate > 15 ? 'text-red-400 font-bold' : 'text-slate-200'}`}>
-                              {formatRate(p.serveErrorRate, p.serveErr, p.totalServes, '本')}
-                            </td>
-                            <td className="py-2 px-2 text-center text-blue-300 font-bold">{p.serveDisruptCount}回</td>
                             <td className={`py-2 px-2 text-center ${p.serveDisruptCount < 5 ? 'text-slate-400' : 'text-emerald-300 font-bold'}`}>
                               {formatRate(p.serveDisruptPointRate, p.serveDisruptPoints, p.serveDisruptCount, '回')}
                             </td>
@@ -2581,6 +3718,74 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* 7. Streaks (3+ Loss Streaks & 3+ Point Streaks) */}
+            <div className="bg-[#1E293B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl space-y-4 page-break-inside-avoid">
+              <div className="border-b border-white/5 pb-3">
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-amber-400" />
+                  <span>連続失点・連続得点の起点（3点以上）</span>
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-[#0F172A] border border-red-500/20 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-red-400">3点以上の連続失点</span>
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold">
+                      <span className="text-red-300 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded">発生 {advanced.lossStreaks.length}回</span>
+                      <span className="text-rose-200 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded">最大 {advanced.maxLossStreak}連続</span>
+                    </div>
+                  </div>
+                  {advanced.lossStreaks.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-2">3点以上の連続失点は記録されていません。</div>
+                  ) : (
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {advanced.lossStreaks.map((s, idx) => (
+                        <div key={idx} className="bg-[#1E293B] border border-white/5 rounded-xl p-2.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-red-300">第{s.setIndex + 1}セット：{s.length}連続失点</span>
+                            <span className="font-mono text-[11px] text-slate-400">{s.scoreRange}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5">
+                            <span>ローテ: <strong className="font-mono text-white">{s.rotations.length > 0 ? s.rotations.map((r) => `R${r}`).join('→') : '未記録'}</strong></span>
+                            <span>起点パターン: <strong className="text-amber-300">{s.triggerPatternKey}.{s.triggerPatternLabel}</strong>（{s.triggerReason}）</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[#0F172A] border border-cyan-500/20 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-cyan-300">3点以上の連続得点</span>
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold">
+                      <span className="text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded">発生 {advanced.pointStreaks3.length}回</span>
+                      <span className="text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">最大 {advanced.maxPointStreak3}連続</span>
+                    </div>
+                  </div>
+                  {advanced.pointStreaks3.length === 0 ? (
+                    <div className="text-xs text-slate-400 py-2">3点以上の連続得点は記録されていません。</div>
+                  ) : (
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {advanced.pointStreaks3.map((s, idx) => (
+                        <div key={idx} className="bg-[#1E293B] border border-white/5 rounded-xl p-2.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-cyan-300">第{s.setIndex + 1}セット：{s.length}連続得点</span>
+                            <span className="font-mono text-[11px] text-slate-400">{s.scoreRange}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5">
+                            <span>ローテ: <strong className="font-mono text-white">{s.rotations && s.rotations.length > 0 ? s.rotations.map((r) => `R${r}`).join('→') : '未記録'}</strong></span>
+                            <span>サーバー: <strong className="text-blue-300">{s.servers && s.servers.length > 0 ? s.servers.join('・') : '相手サーブ起点'}</strong></span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* 4. Individual Player Stats */}
@@ -2761,7 +3966,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                               </span>
                               <span className="font-mono text-[11px] text-slate-400">
                                 打数: <strong className="text-white text-xs">{player.totalServes}</strong>本
-                                {player.isLowSampleServe && player.totalServes > 0 && <span className="ml-1 text-[9px] text-slate-500">参考値</span>}
+                                {player.isLowSampleServe && player.totalServes > 0 && <span className="ml-1 text-[9px] text-amber-300 font-bold">参考・本数不足</span>}
                               </span>
                             </div>
 
@@ -2902,7 +4107,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                             {p.netContribution > 0 ? `+${p.netContribution}` : p.netContribution}
                           </td>
                           <td className={`py-2.5 px-2 text-center bg-blue-950/10 ${p.isLowSampleServe ? 'text-slate-500' : 'font-bold text-blue-300'}`}>
-                            {p.serveEfficacy.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.serveAce + p.serveEff}/{p.totalServes}{p.isLowSampleServe && p.totalServes > 0 ? ' 参考値' : ''}</span>
+                            {p.serveEfficacy.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.serveAce + p.serveEff}/{p.totalServes}{p.isLowSampleServe && p.totalServes > 0 ? ' 参考・本数不足' : ''}</span>
                           </td>
                           <td className={`py-2.5 px-2 text-center bg-blue-950/10 ${p.isLowSampleServe ? 'text-slate-500' : 'text-slate-300'}`}>
                             {p.serveErrorRate.toFixed(0)}%<span className="text-[9px] block text-slate-500">{p.serveErr}/{p.totalServes}</span>
@@ -3117,6 +4322,15 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             return [];
           }
         });
+        const [setMetaByIndex, setSetMetaByIndex] = useState(() => {
+          try {
+            const stored = localStorage.getItem('v_setMeta_v1');
+            return stored ? JSON.parse(stored) : {};
+          } catch {
+            return {};
+          }
+        });
+        const [analysisSelectedSetIndices, setAnalysisSelectedSetIndices] = useState(null);
         const [matchStatus, setMatchStatus] = useState(() => localStorage.getItem('v_matchStatus') || 'live');
 
         const [activeTab, setActiveTab] = useState('live');
@@ -3230,7 +4444,61 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           localStorage.setItem('v_libero2Id_v4', libero2Id);
           localStorage.setItem('v_liberoSwaps_v4', JSON.stringify(liberoSwaps));
           localStorage.setItem('v_liberoAutoTargets_v4', JSON.stringify(liberoAutoTargets));
-        }, [opponentName, currentSetIndex, ownScore, oppScore, servePossession, currentRotation, rallyLogs, spikes, sets, matchStatus, lineup, squad, libero1Id, libero2Id, liberoSwaps, liberoAutoTargets]);
+          localStorage.setItem('v_setMeta_v1', JSON.stringify(setMetaByIndex));
+        }, [opponentName, currentSetIndex, ownScore, oppScore, servePossession, currentRotation, rallyLogs, spikes, sets, matchStatus, lineup, squad, libero1Id, libero2Id, liberoSwaps, liberoAutoTargets, setMetaByIndex]);
+
+        const handleUpdateSetMeta = (idx, meta) => {
+          setSetMetaByIndex((prev) => ({
+            ...prev,
+            [idx]: {
+              ...(prev[idx] || {}),
+              ...meta,
+            },
+          }));
+        };
+
+        const handleAddSet = (nextIdx) => {
+          setSetMetaByIndex((prev) => {
+            if (prev[nextIdx]) return prev;
+            return {
+              ...prev,
+              [nextIdx]: { opponentName: '', starters: '', libero: '', substitutes: '', memo: '' },
+            };
+          });
+        };
+
+        const handleStartRecordingSet = (targetIdx) => {
+          if (sets[targetIdx]) return;
+          if (!sets[currentSetIndex] && targetIdx !== currentSetIndex && (ownScore > 0 || oppScore > 0)) {
+            setSetMetaByIndex((prev) => ({
+              ...prev,
+              [currentSetIndex]: {
+                ...(prev[currentSetIndex] || {}),
+                ownScore,
+                oppScore,
+              },
+            }));
+          }
+          const targetMeta = setMetaByIndex[targetIdx];
+          if (hasStoredSetScore(targetMeta)) {
+            setOwnScore(Number(targetMeta.ownScore));
+            setOppScore(Number(targetMeta.oppScore));
+          } else {
+            setOwnScore(0);
+            setOppScore(0);
+          }
+          setCurrentSetIndex(targetIdx);
+          setMatchStatus('live');
+          setLiveFlowStep(1);
+          setCurrentServeEval(null);
+          setCurrentServePlayer(null);
+          setCurrentReceptionEval(null);
+          setCurrentReceptionPlayer(null);
+          setSelectedFlowReceptionPlayer(null);
+          setSelectedFlowSpikePlayer(null);
+          setViewingSetFilter('current');
+          setActiveTab('live');
+        };
 
         useEffect(() => {
           const rotationSteps = [1, 6, 5, 4, 3, 2];
@@ -4021,10 +5289,22 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
         const handleConfirmNextSet = () => {
           const newSet = { ownScore, oppScore };
-          setSets((prev) => [...prev, newSet]);
+          if (currentSetIndex === sets.length) {
+            setSets((prev) => [...prev, newSet]);
+          } else if (!sets[currentSetIndex]) {
+            setSetMetaByIndex((prev) => ({
+              ...prev,
+              [currentSetIndex]: {
+                ...(prev[currentSetIndex] || {}),
+                ownScore,
+                oppScore,
+              },
+            }));
+          }
+          const nextIdx = currentSetIndex + 1;
           setOwnScore(0);
           setOppScore(0);
-          setCurrentSetIndex((prev) => prev + 1);
+          setCurrentSetIndex(nextIdx);
           setLiveFlowStep(1);
           setCurrentServeEval(null);
           setCurrentServePlayer(null);
@@ -4042,8 +5322,19 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
 
         const handleConfirmFinishMatch = () => {
           if (ownScore > 0 || oppScore > 0) {
-            const newSet = { ownScore, oppScore };
-            setSets((prev) => [...prev, newSet]);
+            if (currentSetIndex === sets.length) {
+              const newSet = { ownScore, oppScore };
+              setSets((prev) => [...prev, newSet]);
+            } else if (!sets[currentSetIndex]) {
+              setSetMetaByIndex((prev) => ({
+                ...prev,
+                [currentSetIndex]: {
+                  ...(prev[currentSetIndex] || {}),
+                  ownScore,
+                  oppScore,
+                },
+              }));
+            }
           }
           setMatchStatus('finished');
           setActiveTab('analysis');
@@ -4132,7 +5423,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           oppScore,
           matchStatus,
           selectedSetFilter: currentSetIndex,
-        }), [currentSetLogs, squad, sets, currentSetIndex, ownScore, oppScore, matchStatus]);
+          setMetaByIndex,
+        }), [currentSetLogs, squad, sets, currentSetIndex, ownScore, oppScore, matchStatus, setMetaByIndex]);
 
         const currentSetPlayerStats = getPlayerStats(currentSetLogs).filter((p) => p.totalServes > 0 || p.totalReceptions > 0 || p.totalSpikes > 0 || p.blockPoints > 0 || p.blockTouches > 0 || p.digs > 0);
         const matchTotalPlayerStats = getPlayerStats(rallyLogs).filter((p) => p.totalServes > 0 || p.totalReceptions > 0 || p.totalSpikes > 0 || p.blockPoints > 0 || p.blockTouches > 0 || p.digs > 0);
@@ -4233,46 +5525,120 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
         };
 
         const handleExportToSpreadsheet = () => {
+          const totalSetCount = getTotalSetCount(sets, currentSetIndex, rallyLogs, setMetaByIndex);
+          const allSetIndices = Array.from({ length: totalSetCount }, (_, idx) => idx);
+          const effectiveIndices = analysisSelectedSetIndices === null
+            ? allSetIndices
+            : [...new Set(analysisSelectedSetIndices)].filter((i) => i >= 0).sort((a, b) => a - b);
+          const allowedSet = new Set(effectiveIndices);
+          const exportLogs = analysisSelectedSetIndices === null
+            ? rallyLogs
+            : rallyLogs.filter((l) => allowedSet.has(typeof l.setIndex === 'number' ? l.setIndex : 0));
+
+          const mergedMetaMap = Object.fromEntries(allSetIndices.map((i) => {
+            const base = sets[i] || {};
+            const st = setMetaByIndex[i] || {};
+            return [i, {
+              opponentName: st.opponentName ?? base.opponentName ?? '',
+              starters: st.starters ?? base.starters ?? '',
+              libero: st.libero ?? base.libero ?? '',
+              substitutes: st.substitutes ?? base.substitutes ?? '',
+              memo: st.memo ?? base.memo ?? '',
+            }];
+          }));
+          const exportLabel = analysisSelectedSetIndices === null
+            ? `全セット（第1〜第${allSetIndices.length}セット）／相手：${[...new Set(allSetIndices.map((i) => (mergedMetaMap[i]?.opponentName || '').trim()).filter(Boolean))].join('・') || opponentName || '未設定'}／${allSetIndices.length}セット分`
+            : formatSetSelectionLabel(effectiveIndices, mergedMetaMap, opponentName);
+
+          const exportRec = calculateRecordedStats(exportLogs, squad);
+          const exportTeam = computeTeamStats(exportLogs);
+          const exportAdv = calculateAdvancedAnalysis(exportLogs, squad, {
+            sets,
+            currentSetIndex,
+            ownScore,
+            oppScore,
+            matchStatus,
+            selectedSetFilter: analysisSelectedSetIndices === null ? 'all' : (effectiveIndices.length === 1 ? effectiveIndices[0] : 'all'),
+            selectedSetIndices: analysisSelectedSetIndices === null ? null : effectiveIndices,
+            setMetaByIndex,
+          });
+
           let csvContent = '\ufeff';
           csvContent += `■ 試合概要 (スプレッドシート用分析データ)\n`;
-          csvContent += `対戦相手,${opponentName}\n`;
-          csvContent += `記録セット数,${sets.length}セット (現在第${currentSetIndex + 1}セット)\n`;
-          csvContent += `現在スコア,自チーム ${ownScore} - ${oppScore} ${opponentName}\n`;
+          csvContent += `集計対象,"${exportLabel}"\n`;
+          csvContent += `対戦相手,"${opponentName}"\n`;
+          csvContent += `記録セット数,${totalSetCount}セット (完了${sets.length}セット / 現在第${currentSetIndex + 1}セット)\n`;
           csvContent += `記録日時,${new Date().toLocaleString('ja-JP')}\n\n`;
 
-          const matchAdv = calculateAdvancedAnalysis(rallyLogs, squad, { sets, currentSetIndex, ownScore, oppScore, matchStatus, selectedSetFilter: 'all' });
-          csvContent += `■ チーム全体スタッツ\n`;
-          csvContent += `サイドアウト率(%),ブレイク率(%),サーブ効果率(%),スパイク決定率(%),総ラリー数,サーブエラー率(%,記録済みのみ),サーブ記録済み(本),サーブ未記録(件),レシーブ失点率(%,記録済みのみ),レシーブ記録済み(本),レシーブ未記録(件)\n`;
-          csvContent += `"${matchTotalStats.sideoutRate.toFixed(1)}%","${matchTotalStats.breakRate.toFixed(1)}%","${matchTotalStats.serveEfficacyRate.toFixed(1)}%","${matchTotalStats.spikeKillRate.toFixed(1)}%",${matchTotalStats.totalRallies},"${matchTotalStats.serveErrorRate.toFixed(1)}%",${matchTotalStats.totalOwnServes},${matchAdv.dataWarnings.missingServeTotalCount},"${matchTotalStats.receptionErrorRate.toFixed(1)}%",${matchTotalStats.teamReceptionTotal},${matchAdv.dataWarnings.missingReceptionTotalCount}\n\n`;
+          csvContent += `■ チーム全体スタッツ（選択中のセットのみ）\n`;
+          csvContent += `サイドアウト率(%),SO分子/分母,ブレイク率(%),BRK分子/分母,サーブ効果率(%,記録済みのみ),サーブ効果分子/分母,サーブエラー率(%,記録済みのみ),サーブエラー分子/分母,サーブ未記録(件),スパイク決定率(%),スパイク分子/分母,レシーブ失点率(%,記録済みのみ),レシーブ失点分子/分母,レシーブ未記録(件),総ラリー数\n`;
+          csvContent += `"${exportTeam.sideoutRate.toFixed(1)}%","${exportTeam.sideoutsWon}/${exportTeam.totalOppServes}","${exportTeam.breakRate.toFixed(1)}%","${exportTeam.breaksWon}/${exportTeam.totalOwnServesRallies}","${exportRec.team.serveEfficacyRate.toFixed(1)}%","${exportRec.team.serveAce + exportRec.team.serveEff}/${exportRec.team.totalServes}","${exportRec.team.serveErrorRate.toFixed(1)}%","${exportRec.team.serveErr}/${exportRec.team.totalServes}",${exportAdv.dataWarnings.missingServeTotalCount},"${exportRec.team.spikeKillRate.toFixed(1)}%","${exportRec.team.spikePoints}/${exportRec.team.totalSpikes}","${exportRec.team.receptionErrorRate.toFixed(1)}%","${exportRec.team.receptionErr}/${exportRec.team.totalReceptions}",${exportAdv.dataWarnings.missingReceptionTotalCount},${exportAdv.scoringLogs.length}\n\n`;
 
-          csvContent += `■ 個人別スタッツ集計 (サーブ・スパイク・レセプション・守備・貢献度)\n`;
-          csvContent += `背番号,選手名,ポジション,サーブ打数,サービスエース,サーブ効果,サーブカット,サーブミス,サーブ効果率(%),サーブミス率(%),スパイク打数,スパイク得点,スパイクミス,被ブロック,スパイク決定率(%),スパイクミス率(%),サーブレシーブ総数,Aカット,Bカット,Cカット,レセプションミス,サーブレシーブ効果率(%),サーブレシーブミス率(%),ブロック得点,ブロックタッチ,ディグ成功,得点貢献,失点関与,差し引き\n`;
-          const playerStats = getPlayerStats();
-          playerStats.forEach((p) => {
+          csvContent += `■ 得点パターン分析 (合計 ${exportAdv.pointPatternSum}/${exportAdv.totalScoringPoints}点)\n`;
+          csvContent += `パターン,件数,分子/分母,割合(%),主なローテ,関係選手\n`;
+          exportAdv.pointPatterns.forEach((p) => {
+            csvContent += `"${p.label}",${p.count},"${p.count}/${p.total}","${p.rate.toFixed(1)}%","${p.topRotations.map((r) => `R${r.rotation}(${r.count})`).join('・')}","${p.topPlayers.map((pl) => `#${pl.number}${pl.name}(${pl.count})`).join('・')}"\n`;
+          });
+          csvContent += `\n`;
+
+          csvContent += `■ 失点パターン分析 (合計 ${exportAdv.lossPatternSum}/${exportAdv.totalScoringLosses}点)\n`;
+          csvContent += `パターン,件数,分子/分母,割合(%),主なローテ,関係選手\n`;
+          exportAdv.lossPatterns.forEach((p) => {
+            csvContent += `"${p.label}",${p.count},"${p.count}/${p.total}","${p.rate.toFixed(1)}%","${p.topRotations.map((r) => `R${r.rotation}(${r.count})`).join('・')}","${p.topPlayers.map((pl) => `#${pl.number}${pl.name}(${pl.count})`).join('・')}"\n`;
+          });
+          csvContent += `\n`;
+
+          csvContent += `■ 個人別スタッツ集計 (選択中のセットのみ)\n`;
+          csvContent += `背番号,選手名,ポジション,サーブ打数,サービスエース,サーブ効果,サーブカット,サーブミス,サーブ効果率(%),サーブミス率(%),サーブ本数不足,スパイク打数,スパイク得点,スパイクミス,被ブロック,スパイク決定率(%),スパイクミス率(%),サーブレシーブ総数,Aカット,Bカット,Cカット,レセプションミス,サーブレシーブ効果率(%),サーブレシーブミス率(%),ブロック得点,ブロックタッチ,ディグ成功,得点貢献,失点関与,差し引き\n`;
+          exportRec.players.forEach((p) => {
             csvContent += `"${p.number}","${p.name}","${p.position}",` +
-              `${p.totalServes},${p.serveAce},${p.serveEff},${p.serveCut},${p.serveErr},"${p.serveEfficacy.toFixed(1)}%","${p.serveErrorRate.toFixed(1)}%",` +
+              `${p.totalServes},${p.serveAce},${p.serveEff},${p.serveCut},${p.serveErr},"${p.serveEfficacy.toFixed(1)}%","${p.serveErrorRate.toFixed(1)}%","${p.isLowSampleServe && p.totalServes > 0 ? '参考・本数不足' : ''}",` +
               `${p.totalSpikes},${p.spikePoints},${p.spikeErrors},${p.spikeBlocked},"${p.spikeKillRate.toFixed(1)}%","${p.spikeErrorRate.toFixed(1)}%",` +
               `${p.totalReceptions},${p.receptionA},${p.receptionB},${p.receptionC},${p.receptionErr},"${p.receptionRate.toFixed(1)}%","${p.receptionErrorRate.toFixed(1)}%",` +
               `${p.blockPoints},${p.blockTouches},${p.digs},${p.scoreContribution},${p.lossInvolvement},${p.netContribution}\n`;
           });
           csvContent += `\n`;
 
-          csvContent += `■ ローテーション別分析 (R1〜R6)${matchAdv.excludedNoRotationCount > 0 ? ` ※ローテ未記録除外 ${matchAdv.excludedNoRotationCount}件` : ''}\n`;
-          csvContent += `ローテーション,サイドアウト率(%),SO成功/相手サーブ回,ブレイク率(%),BRK成功/自サーブ回,得点,失点,相手サーブ失点,弱いローテ\n`;
-          matchAdv.rotationStats.forEach((r) => {
-            csvContent += `R${r.rotation},"${r.sideoutRate.toFixed(1)}%","${r.sideoutsWon}/${r.oppServeTotal}","${r.breakRate.toFixed(1)}%","${r.breaksWon}/${r.ownServeTotal}",${r.points},${r.losses},${r.oppServeLosses},"${r.isWeak ? '○' : ''}"\n`;
+          csvContent += `■ ローテーション別の型 (R1〜R6)${exportAdv.excludedNoRotationCount > 0 ? ` ※ローテ未記録除外 ${exportAdv.excludedNoRotationCount}件` : ''}\n`;
+          csvContent += `ローテーション,サイドアウト率(%),SO分子/分母,ブレイク率(%),BRK分子/分母,得点,失点,得失点差,最多得点パターン,最多失点パターン,レセプション失点,サーブミス,得失点差ワースト,SO率最低\n`;
+          exportAdv.rotationStats.forEach((r) => {
+            csvContent += `R${r.rotation},"${r.sideoutRate.toFixed(1)}%","${r.sideoutsWon}/${r.oppServeTotal}","${r.breakRate.toFixed(1)}%","${r.breaksWon}/${r.ownServeTotal}",${r.points},${r.losses},${r.diff},"${r.topPointPattern ? `${r.topPointPattern.key}.${r.topPointPattern.label}(${r.topPointPattern.count})` : ''}","${r.topLossPattern ? `${r.topLossPattern.key}.${r.topLossPattern.label}(${r.topLossPattern.count})` : ''}",${r.receptionErrors},${r.serveErrors},"${r.isWorstDiff ? '○' : ''}","${r.isLowestSideout ? '○' : ''}"\n`;
           });
           csvContent += `\n`;
 
-          if (sets.length > 0) {
-            csvContent += `■ セット別スコア履歴\n`;
-            csvContent += `セット,自チーム得点,相手得点,結果\n`;
-            sets.forEach((s, idx) => {
-              const res = s.ownScore > s.oppScore ? '勝' : '負';
-              csvContent += `第${idx + 1}セット,${s.ownScore},${s.oppScore},${res}\n`;
-            });
-            csvContent += `第${currentSetIndex + 1}セット(現在),${ownScore},${oppScore},進行中\n\n`;
-          }
+          csvContent += `■ レシーブ品質から攻撃までの流れ (未記録除外 ${exportAdv.dataWarnings.missingReceptionTotalCount}件)\n`;
+          csvContent += `評価,件数,得点率(%),得点分子/分母,初回スパイク決定率(%),初回分子/分母,スパイクミス率(%),ミス分子/分母,失点率(%),失点分子/分母\n`;
+          exportAdv.receptionQualityStats.forEach((g) => {
+            csvContent += `"${g.grade}",${g.count},"${g.pointRate.toFixed(1)}%","${g.points}/${g.count}","${g.firstSpikeKillRate.toFixed(1)}%","${g.firstSpikeKills}/${g.firstSpikeAttempts}","${g.spikeErrorRate.toFixed(1)}%","${g.spikeErrors}/${g.spikeAttempts}","${g.lossRate.toFixed(1)}%","${g.losses}/${g.count}"\n`;
+          });
+          csvContent += `\n`;
+
+          csvContent += `■ サーブ評価から得点までの流れ (未記録除外 ${exportAdv.dataWarnings.missingServeTotalCount}件)\n`;
+          csvContent += `評価,件数,得点率(%),得点分子/分母,連続得点つながり件数,失点率(%),失点分子/分母\n`;
+          exportAdv.serveQualityStats.forEach((s) => {
+            csvContent += `"${s.label}",${s.count},"${s.pointRate.toFixed(1)}%","${s.points}/${s.count}",${s.streakCount},"${s.lossRate.toFixed(1)}%","${s.losses}/${s.count}"\n`;
+          });
+          csvContent += `\n`;
+
+          csvContent += `■ セット別スコア・情報\n`;
+          csvContent += `セット,自チーム得点,相手得点,結果,相手チーム名,スターティング,リベロ,主な交代,メモ\n`;
+          allSetIndices.forEach((idx) => {
+            const baseSet = sets[idx];
+            const effScore = getEffectiveSetScore(idx, sets, setMetaByIndex);
+            const m = mergedMetaMap[idx] || {};
+            const isLiveCur = !baseSet && idx === currentSetIndex && matchStatus === 'live';
+            const res = baseSet
+              ? (baseSet.ownScore > baseSet.oppScore ? '勝' : baseSet.ownScore < baseSet.oppScore ? '負' : '引分')
+              : isLiveCur
+                ? '進行中'
+                : effScore
+                  ? (effScore.ownScore > effScore.oppScore ? '勝' : effScore.ownScore < effScore.oppScore ? '負' : '引分')
+                  : '未記録';
+            const outOwn = baseSet ? baseSet.ownScore : isLiveCur ? ownScore : effScore ? effScore.ownScore : '';
+            const outOpp = baseSet ? baseSet.oppScore : isLiveCur ? oppScore : effScore ? effScore.oppScore : '';
+            csvContent += `第${idx + 1}セット,${outOwn},${outOpp},"${res}","${m.opponentName || ''}","${m.starters || ''}","${m.libero || ''}","${m.substitutes || ''}","${m.memo || ''}"\n`;
+          });
+          csvContent += `\n`;
 
           if (spikes.length > 0) {
             csvContent += `■ スパイク軌道記録\n`;
@@ -4308,9 +5674,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             csvContent += `\n`;
           }
 
-          csvContent += `■ ラリー履歴詳細\n`;
+          csvContent += `■ ラリー履歴詳細（選択中のセットのみ）\n`;
           csvContent += `セット,ローテーション,自チームスコア,相手スコア,結果,得失点理由,関係選手,サーバー,サーブ評価,レセプション評価,相手スパイク位置,相手スパイク背番号\n`;
-          rallyLogs.forEach((log) => {
+          exportLogs.forEach((log) => {
             const actionText = isNonScoringLog(log) ? '非得点イベント' : (log.action === 'point' ? '得点' : '失点');
             const rot = normalizeRotation(log.rotationBefore);
             const csvServer = getLogServerInfo(log);
@@ -5635,6 +7001,23 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
                         ownScore={ownScore}
                         oppScore={oppScore}
                         matchStatus={matchStatus}
+                        setMetaByIndex={setMetaByIndex}
+                        onUpdateSetMeta={handleUpdateSetMeta}
+                        onAddSet={handleAddSet}
+                        onStartRecordingSet={handleStartRecordingSet}
+                        selectedSetIndices={analysisSelectedSetIndices}
+                        onChangeSelectedSetIndices={setAnalysisSelectedSetIndices}
+                        currentCourtSnapshot={{
+                          starters: [1, 2, 3, 4, 5, 6].map((p) => {
+                            const pl = lineup[p];
+                            return pl?.name ? `P${p}#${pl.number}${pl.name}` : '';
+                          }).filter(Boolean).join(' / '),
+                          libero: [libero1Id, libero2Id]
+                            .map((id) => squad.find((s) => s.id === id))
+                            .filter(Boolean)
+                            .map((l) => `#${l.number}${l.name}`)
+                            .join('・'),
+                        }}
                         onExportSpreadsheet={handleExportToSpreadsheet}
                         onDownloadPDF={handleDownloadPDF}
                       />
