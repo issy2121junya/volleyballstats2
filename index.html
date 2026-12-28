@@ -4301,6 +4301,23 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
         6: '4',
       };
 
+      const DEFAULT_ROSTER_VERSION = '2026-12-28-v2';
+      const applyDefaultRosterMigrationOnce = () => {
+        try {
+          if (localStorage.getItem('v_defaultRosterVersion') === DEFAULT_ROSTER_VERSION) return;
+          localStorage.setItem('v_squad_v3', JSON.stringify(DEFAULT_SQUAD));
+          localStorage.setItem('v_lineup_v4', JSON.stringify(DEFAULT_LINEUP));
+          localStorage.setItem('v_libero1Id_v4', '4');
+          localStorage.setItem('v_libero2Id_v4', '');
+          localStorage.setItem('v_liberoAutoTargets_v4', JSON.stringify(DEFAULT_LIBERO_AUTO_TARGETS));
+          localStorage.setItem('v_liberoSwaps_v4', '{}');
+          localStorage.setItem('v_defaultRosterVersion', DEFAULT_ROSTER_VERSION);
+        } catch (e) {
+          console.warn('Default roster migration skipped:', e);
+        }
+      };
+      applyDefaultRosterMigrationOnce();
+
       // --- Main App Component ---
       function App() {
         const [opponentName, setOpponentName] = useState(() => localStorage.getItem('v_opponentName') || '対戦相手');
