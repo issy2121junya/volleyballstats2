@@ -1094,6 +1094,24 @@
         return String(num).trim();
       };
 
+      const getLogServerInfo = (log) => {
+        if (!log || log.serverBefore !== 'own') return { number: '', name: '' };
+        const explicitNum = normalizePlayerKey(log.serverNumber || log.servePlayerNumber);
+        if (explicitNum) {
+          return {
+            number: explicitNum,
+            name: log.serverName || log.servePlayerName || '',
+          };
+        }
+        if (log.reason === 'サーブエース' || log.reason === 'サーブミス') {
+          const legacyNum = normalizePlayerKey(log.playerNumber);
+          if (legacyNum) {
+            return { number: legacyNum, name: log.playerName || '' };
+          }
+        }
+        return { number: '', name: '' };
+      };
+
       const calculateRecordedStats = (logs = [], squadRoster = []) => {
         const statsMap = {};
 
@@ -1171,9 +1189,10 @@
         logs.forEach((log) => {
           if (!log) return;
 
-          // Serve evaluation (use explicit servePlayerNumber first for 2-step flow accuracy)
-          const serverNum = normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation ? log.playerNumber : ''));
-          const serverName = log.servePlayerName || log.playerName;
+          // Serve evaluation (resolve strictly via serverNumber / legacy ace & error only)
+          const serverInfo = getLogServerInfo(log);
+          const serverNum = serverInfo.number;
+          const serverName = serverInfo.name;
           const scoring = isScoringRally(log);
 
           if (scoring && log.serverBefore === 'own' && serverNum && log.serveEvaluation) {
@@ -1209,10 +1228,9 @@
             }
             prevSetIndex = setIdx;
 
-            const flowServerNum = normalizePlayerKey(
-              log.servePlayerNumber || (log.serveEvaluation || log.reason === 'サーブエース' || log.reason === 'サーブミス' ? log.playerNumber : '')
-            );
-            const flowServerName = log.servePlayerName || log.playerName;
+            const flowServerInfo = getLogServerInfo(log);
+            const flowServerNum = flowServerInfo.number;
+            const flowServerName = flowServerInfo.name;
 
             if (log.serverBefore === 'own' && flowServerNum) {
               const p = getEntry(flowServerNum, flowServerName, '交代/臨時');
@@ -1581,8 +1599,9 @@
             if (curServeRun.length >= 2) {
               const first = curServeRun[0];
               const last = curServeRun[curServeRun.length - 1];
-              const sNum = normalizePlayerKey(first.servePlayerNumber || (first.serveEvaluation || first.reason === 'サーブエース' ? first.playerNumber : ''));
-              const sName = first.servePlayerName || (first.serveEvaluation || first.reason === 'サーブエース' ? first.playerName : '');
+              const firstServer = getLogServerInfo(first);
+              const sNum = firstServer.number;
+              const sName = firstServer.name;
               serveBreakStreaks.push({
                 setIndex: sIdx,
                 count: curServeRun.length,
@@ -1604,9 +1623,9 @@
               flushLoss();
               curPointRun.push(log);
               if (log.serverBefore === 'own') {
-                const sNum = normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation || log.reason === 'サーブエース' ? log.playerNumber : ''));
+                const sNum = getLogServerInfo(log).number;
                 const prevFirst = curServeRun[0];
-                const prevNum = prevFirst ? normalizePlayerKey(prevFirst.servePlayerNumber || (prevFirst.serveEvaluation || prevFirst.reason === 'サーブエース' ? prevFirst.playerNumber : '')) : '';
+                const prevNum = prevFirst ? getLogServerInfo(prevFirst).number : '';
                 if (curServeRun.length > 0 && sNum !== prevNum) {
                   flushServe();
                 }
@@ -1686,7 +1705,7 @@
         scoringLogs.forEach((log) => {
           if (log.serverBefore === 'own') {
             ownServeRallyCount += 1;
-            const hasServer = Boolean(normalizePlayerKey(log.servePlayerNumber || (log.serveEvaluation ? log.playerNumber : '')));
+            const hasServer = Boolean(getLogServerInfo(log).number);
             const hasEval = Boolean(log.serveEvaluation);
             if (!hasServer && !hasEval) missingServeBothCount += 1;
             if (!hasServer) missingServePlayerCount += 1;
@@ -3278,14 +3297,20 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             return;
           }
 
-          const evaluation = selectedServeEfficacy || undefined;
+          const prevServer = servePossession;
+          const evaluation = prevServer === 'own'
+            ? (reason === 'サーブエース'
+                ? 'S'
+                : reason === 'サーブミス'
+                  ? 'D'
+                  : (selectedServeEfficacy || currentServeEval || undefined))
+            : undefined;
           setSelectedServeEfficacy(null);
 
           if (!pendingAction) return;
 
           const prevOwn = ownScore;
           const prevOpp = oppScore;
-          const prevServer = servePossession;
           const prevRotation = currentRotation;
 
           let nextOwn = ownScore;
@@ -3314,17 +3339,24 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           let servePNum;
           let servePName;
 
-          const isServeEvent = reason === 'サーブエース' || reason === 'サーブミス' || evaluation !== undefined;
-          if (prevServer === 'own' && isServeEvent) {
-            if (pNum) {
+          if (prevServer === 'own') {
+            const isDirectServeReason = reason === 'サーブエース' || reason === 'サーブミス';
+            if (currentServePlayer?.number) {
+              servePNum = currentServePlayer.number;
+              servePName = currentServePlayer.name;
+            } else if (isDirectServeReason && pNum) {
               servePNum = pNum;
               servePName = pName;
             } else {
-              const serverInfo = getPlayerAtPhysicalPos(1);
-              pNum = serverInfo.player.number;
-              pName = serverInfo.player.name;
-              servePNum = pNum;
-              servePName = pName;
+              const p1Server = getPlayerAtPhysicalPos(1)?.player;
+              if (p1Server?.number) {
+                servePNum = p1Server.number;
+                servePName = p1Server.name;
+              }
+            }
+            if (isDirectServeReason && !pNum && servePNum) {
+              pNum = servePNum;
+              pName = servePName;
             }
           }
 
@@ -3341,8 +3373,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             rotationBefore: normalizedRot,
             reason,
             serveEvaluation: evaluation,
-            servePlayerNumber: servePNum || undefined,
-            servePlayerName: servePName || undefined,
+            serverNumber: servePNum || undefined,
+            serverName: servePName || undefined,
             playerNumber: pNum || undefined,
             playerName: pName || undefined,
             oppSpikePosition: reason === '被スパイク' ? oppSpikePosition || undefined : undefined,
@@ -3375,6 +3407,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             return;
           }
           const normalizedRot = normalizeRotation(currentRotation) || 1;
+          const quickServeInfo = servePossession === 'own' ? (currentServePlayer || getPlayerAtPhysicalPos(1)?.player) : null;
           const newLog = {
             id: `log_def_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             setIndex: currentSetIndex,
@@ -3387,6 +3420,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             serverBefore: servePossession,
             rotationBefore: normalizedRot,
             reason,
+            serveEvaluation: servePossession === 'own' ? (currentServeEval || undefined) : undefined,
+            serverNumber: quickServeInfo?.number || undefined,
+            serverName: quickServeInfo?.name || undefined,
             playerNumber: selectedPlayerForRally.number,
             playerName: selectedPlayerForRally.name,
             timestamp: Date.now(),
@@ -3444,7 +3480,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
         };
 
         const handleSpikeFlowFinish = (action, player, spikeOutcome = '得点') => {
-          const serveInfo = currentServePlayer || (servePossession === 'own' ? getPlayerAtPhysicalPos(1)?.player : null);
+          const serveInfo = servePossession === 'own' ? (currentServePlayer || getPlayerAtPhysicalPos(1)?.player) : null;
           const normalizedRot = normalizeRotation(currentRotation) || 1;
           if (action === 'continue') {
             const newLog = {
@@ -3459,9 +3495,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
               serverBefore: servePossession,
               rotationBefore: normalizedRot,
               reason: 'スパイク打数加算(ラリー継続)',
-              serveEvaluation: currentServeEval || undefined,
-              servePlayerNumber: serveInfo?.number || undefined,
-              servePlayerName: serveInfo?.name || undefined,
+              serveEvaluation: servePossession === 'own' ? (currentServeEval || undefined) : undefined,
+              serverNumber: serveInfo?.number || undefined,
+              serverName: serveInfo?.name || undefined,
               receptionEvaluation: currentReceptionEval || undefined,
               receptionPlayerNumber: currentReceptionPlayer?.number || undefined,
               receptionPlayerName: currentReceptionPlayer?.name || undefined,
@@ -3523,9 +3559,9 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             serverBefore: prevServer,
             rotationBefore: prevRotation,
             reason: logReason,
-            serveEvaluation: currentServeEval || undefined,
-            servePlayerNumber: finalServeInfo?.number || undefined,
-            servePlayerName: finalServeInfo?.name || undefined,
+            serveEvaluation: prevServer === 'own' ? (currentServeEval || undefined) : undefined,
+            serverNumber: finalServeInfo?.number || undefined,
+            serverName: finalServeInfo?.name || undefined,
             receptionEvaluation: currentReceptionEval || undefined,
             receptionPlayerNumber: currentReceptionPlayer?.number || undefined,
             receptionPlayerName: currentReceptionPlayer?.name || undefined,
@@ -3575,6 +3611,7 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           setOppScore(nextOpp);
           setServePossession(nextServer);
 
+          const recServeInfo = prevServer === 'own' ? (currentServePlayer || getPlayerAtPhysicalPos(1)?.player) : null;
           const newLog = {
             id: `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
             setIndex: currentSetIndex,
@@ -3586,6 +3623,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             serverBefore: prevServer,
             rotationBefore: prevRotation,
             reason,
+            serverNumber: recServeInfo?.number || undefined,
+            serverName: recServeInfo?.name || undefined,
             receptionEvaluation: evaluation,
             receptionPlayerNumber: recPlayer?.number || undefined,
             receptionPlayerName: recPlayer?.name || undefined,
@@ -3640,10 +3679,10 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
             rotationBefore: prevRotation,
             reason,
             serveEvaluation: evaluation,
-            servePlayerNumber: serverInfo.player.number || undefined,
-            servePlayerName: serverInfo.player.name || undefined,
-            playerNumber: serverInfo.player.number || undefined,
-            playerName: serverInfo.player.name || undefined,
+            serverNumber: serverInfo?.player?.number || undefined,
+            serverName: serverInfo?.player?.name || undefined,
+            playerNumber: serverInfo?.player?.number || undefined,
+            playerName: serverInfo?.player?.name || undefined,
             timestamp: Date.now(),
           };
 
@@ -4274,7 +4313,8 @@ ${menuList.map((m, i) => `${i + 1}. ${m.title} (${m.time})
           rallyLogs.forEach((log) => {
             const actionText = isNonScoringLog(log) ? '非得点イベント' : (log.action === 'point' ? '得点' : '失点');
             const rot = normalizeRotation(log.rotationBefore);
-            csvContent += `${log.setIndex + 1},"${rot ? `R${rot}` : '未記録'}",${log.ownScoreAfter},${log.oppScoreAfter},"${actionText}","${log.reason || ''}","${log.playerName ? `#${log.playerNumber} ${log.playerName}` : ''}","${log.servePlayerName ? `#${log.servePlayerNumber} ${log.servePlayerName}` : ''}","${log.serveEvaluation || ''}","${log.receptionEvaluation || ''}","${log.oppSpikePosition || ''}","${log.oppSpikePlayerNumber || ''}"\n`;
+            const csvServer = getLogServerInfo(log);
+            csvContent += `${log.setIndex + 1},"${rot ? `R${rot}` : '未記録'}",${log.ownScoreAfter},${log.oppScoreAfter},"${actionText}","${log.reason || ''}","${log.playerName ? `#${log.playerNumber} ${log.playerName}` : ''}","${csvServer.number ? `#${csvServer.number} ${csvServer.name}` : ''}","${log.serveEvaluation || ''}","${log.receptionEvaluation || ''}","${log.oppSpikePosition || ''}","${log.oppSpikePlayerNumber || ''}"\n`;
           });
 
           const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
